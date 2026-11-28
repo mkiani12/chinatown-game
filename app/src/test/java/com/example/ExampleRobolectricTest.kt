@@ -39,18 +39,16 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `pixel avatar catalog has 30 distinct funny 16x16 portraits that render cleanly`() {
+    fun `pixel avatar catalog has 30 distinct funny 32x32 portraits that render cleanly`() {
         val catalog = com.example.ui.components.PixelAvatarCatalog.all
         assertEquals(30, catalog.size)
         assertEquals((0..29).toList(), catalog.map { it.id })
         catalog.forEach { spec ->
-            assertEquals(16, spec.rows.size)
-            spec.rows.forEach { row -> assertEquals(16, row.length) }
             assertNotNull(spec.titleEn.takeIf { it.isNotBlank() })
             assertNotNull(spec.titleFa.takeIf { it.isNotBlank() })
             val bitmap = com.example.ui.components.PixelAvatarCatalog.imageBitmapFor(spec.id)
-            assertEquals(16, bitmap.width)
-            assertEquals(16, bitmap.height)
+            assertEquals(32, bitmap.width)
+            assertEquals(32, bitmap.height)
         }
     }
 }

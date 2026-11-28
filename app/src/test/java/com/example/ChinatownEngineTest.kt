@@ -246,25 +246,21 @@ class ChinatownEngineTest {
     }
 
     @Test
-    fun pixelAvatarCatalogHas30Valid16x16SpecsWithCompletePalettes() {
+    fun pixelAvatarCatalogHas30Valid32x32CuteDetailedPortraits() {
         val catalog = com.example.ui.components.PixelAvatarCatalog.all
         assertEquals(30, catalog.size)
         assertEquals((0..29).toList(), catalog.map { it.id })
+        assertEquals(32, com.example.ui.components.PixelAvatarCatalog.GRID_SIZE)
         catalog.forEach { spec ->
             assertTrue("Avatar ${spec.id} English title blank", spec.titleEn.isNotBlank())
             assertTrue("Avatar ${spec.id} Persian title blank", spec.titleFa.isNotBlank())
-            assertEquals("Avatar ${spec.id} must have 16 rows", 16, spec.rows.size)
-            spec.rows.forEachIndexed { rowIdx, row ->
-                assertEquals("Avatar ${spec.id} row $rowIdx must be 16 chars", 16, row.length)
-                row.forEach { ch ->
-                    if (ch != '.') {
-                        assertTrue(
-                            "Avatar ${spec.id} ('${spec.titleEn}') uses undefined palette key '$ch' on row $rowIdx",
-                            spec.palette.containsKey(ch),
-                        )
-                    }
-                }
-            }
+            val pixels = com.example.ui.components.PixelAvatarCatalog.renderPixels(spec.id)
+            assertEquals("Avatar ${spec.id} must be 32x32 (1024 pixels)", 32 * 32, pixels.size)
+            val distinctColors = pixels.toSet().size
+            assertTrue(
+                "Avatar ${spec.id} ('${spec.titleEn}') should have rich pixel detail (had $distinctColors colors)",
+                distinctColors >= 8,
+            )
         }
     }
 

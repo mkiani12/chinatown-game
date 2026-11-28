@@ -71,7 +71,7 @@ import com.example.ui.theme.ParchmentSurface
 import kotlin.math.roundToInt
 
 /**
- * Renders a crisp nearest-neighbor 16x16 pixel-art avatar with zero anti-aliasing blur.
+ * Renders a crisp nearest-neighbor 32x32 pixel-art avatar with zero anti-aliasing blur.
  */
 @Composable
 fun PixelAvatarImage(
@@ -90,7 +90,7 @@ fun PixelAvatarImage(
 }
 
 /**
- * Circular medallion framing a 16x16 pixel-art avatar inside a clan ring,
+ * Circular medallion framing a 32x32 pixel-art avatar inside a clan ring,
  * with optional active-turn highlight, phase-done check, or Smart Bot badge.
  */
 @Composable
@@ -248,7 +248,7 @@ fun ProfileAvatarPickerDialog(
                             PixelAvatarMedallion(
                                 avatarId = draftAvatarId,
                                 ringColor = LacquerRed,
-                                size = 64.dp,
+                                size = 76.dp,
                                 isActive = true,
                             )
                             Text(
@@ -273,7 +273,7 @@ fun ProfileAvatarPickerDialog(
                     }
                 }
 
-                // 30 Funny Pixel-Art Avatar Grid
+                // 30 Funny 32x32 Pixel-Art Avatar Grid (spacious cards for clear viewing)
                 Text(
                     text = "${strings.pixelAvatarGalleryHeader} (${strings.digits(PixelAvatarCatalog.all.size)})",
                     style = MaterialTheme.typography.labelLarge,
@@ -281,35 +281,35 @@ fun ProfileAvatarPickerDialog(
                 )
 
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
+                    columns = GridCells.Adaptive(minSize = 92.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .testTag("avatar_picker_grid"),
                     contentPadding = PaddingValues(2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(PixelAvatarCatalog.all, key = { it.id }) { spec ->
                         val selected = spec.id == draftAvatarId
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    if (selected) BurnishedGoldBright.copy(alpha = 0.25f)
-                                    else ParchmentSurface.copy(alpha = 0.55f)
+                                    if (selected) BurnishedGoldBright.copy(alpha = 0.28f)
+                                    else ParchmentSurface.copy(alpha = 0.65f)
                                 )
                                 .border(
-                                    width = if (selected) 2.dp else 1.dp,
+                                    width = if (selected) 2.5.dp else 1.dp,
                                     color = if (selected) LacquerRed else HairlineSepia,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                 )
                                 .clickable {
                                     haptics.cardTap()
                                     draftAvatarId = spec.id
                                 }
-                                .padding(4.dp)
+                                .padding(6.dp)
                                 .testTag("avatar_option_${spec.id}"),
                         ) {
                             PixelAvatarImage(
@@ -317,14 +317,14 @@ fun ProfileAvatarPickerDialog(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(8.dp)),
+                                    .clip(RoundedCornerShape(10.dp)),
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = if (strings.isPersian) spec.titleFa else spec.titleEn,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
                                 color = if (selected) LacquerRed else MahoganyInk,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
@@ -406,41 +406,44 @@ fun SeatAvatarPickerDialog(
                     }
                 }
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
+                    columns = GridCells.Adaptive(minSize = 92.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(PixelAvatarCatalog.all, key = { it.id }) { spec ->
                         val selected = spec.id == currentAvatarId
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) BurnishedGoldBright.copy(alpha = 0.25f) else ParchmentSurface)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) BurnishedGoldBright.copy(alpha = 0.28f) else ParchmentSurface)
                                 .border(
-                                    width = if (selected) 2.dp else 1.dp,
+                                    width = if (selected) 2.5.dp else 1.dp,
                                     color = if (selected) LacquerRed else HairlineSepia,
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                 )
                                 .clickable {
                                     haptics.cardTap()
                                     onSelect(spec.id)
                                 }
-                                .padding(4.dp),
+                                .padding(6.dp),
                         ) {
                             PixelAvatarImage(
                                 avatarId = spec.id,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(8.dp)),
+                                    .clip(RoundedCornerShape(10.dp)),
                             )
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = if (strings.isPersian) spec.titleFa else spec.titleEn,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                color = if (selected) LacquerRed else MahoganyInk,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
