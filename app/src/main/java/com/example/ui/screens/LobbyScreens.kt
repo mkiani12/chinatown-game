@@ -535,16 +535,18 @@ fun OnlineMultiplayerScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+    var currentUser by remember { mutableStateOf(firebaseAuth?.currentUser) }
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+    DisposableEffect(firebaseAuth) {
+        val auth = firebaseAuth ?: return@DisposableEffect onDispose {}
+        val listener = FirebaseAuth.AuthStateListener { updated ->
+            currentUser = updated.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     LaunchedEffect(Unit) {
@@ -553,7 +555,7 @@ fun OnlineMultiplayerScreen(
                 context = context,
                 credentialManager = credentialManager,
                 scope = scope,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = { currentUser = firebaseAuth?.currentUser },
                 onUnauthenticated = {},
             )
         }
@@ -660,7 +662,7 @@ fun OnlineMultiplayerScreen(
                                 scope = scope,
                                 onAuthSuccess = {
                                     isSigningIn = false
-                                    currentUser = Firebase.auth.currentUser
+                                    currentUser = firebaseAuth?.currentUser
                                 },
                                 onAuthError = { msg ->
                                     isSigningIn = false
