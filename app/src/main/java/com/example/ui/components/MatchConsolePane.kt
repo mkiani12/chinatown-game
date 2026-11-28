@@ -16,35 +16,21 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloseFullscreen
-import androidx.compose.material.icons.filled.Construction
-import androidx.compose.material.icons.filled.Handshake
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -52,25 +38,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.game.engine.ChinatownEngine
 import com.example.game.model.BusinessType
 import com.example.game.model.GameMode
@@ -154,14 +130,19 @@ fun MatchConsolePane(
         modifier = modifier.testTag("match_console_pane"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Pinned Phase Action Bar + Expand/Collapse Full-Screen Toggle
-            PinnedPhaseActionBar(
+            // 1. Unified PhaseActionBar (Phase Step Cue + Primary CTA + Full-Screen Toggle + Integrated Icon Tabs & Dynamic Counters)
+            PhaseActionBar(
                 gameState = gameState,
                 viewingPlayer = viewingPlayer,
                 selectedKeepLots = uiState.selectedKeepLots,
                 selectedShopToBuild = uiState.selectedShopToBuild,
+                selectedTab = selectedTab,
+                handBadgeCount = handBadgeCount,
                 incomingOfferCount = incomingOfferCount,
+                totalPendingOfferCount = totalPendingOfferCount,
+                unreadLedgerCount = unreadLedgerCount,
                 isFullScreen = isFullScreen,
+                onSelectTab = onSelectTab,
                 onToggleFullScreen = {
                     haptics.cardTap()
                     onToggleFullScreen()
@@ -226,59 +207,6 @@ fun MatchConsolePane(
                         )
                     }
                 }
-            }
-
-            // 3. Icon + Label Tab Selector with Live Counters
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = ParchmentSurface,
-                contentColor = LacquerRed,
-                indicator = { tabPositions ->
-                    if (selectedTab in tabPositions.indices) {
-                        TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                            height = 3.dp,
-                            color = LacquerRed,
-                        )
-                    }
-                },
-            ) {
-                ConsoleTabItem(
-                    selected = selectedTab == 0,
-                    icon = Icons.Default.Style,
-                    label = strings.tabHand,
-                    badgeCount = handBadgeCount,
-                    badgeContainerColor = ImperialJade,
-                    testTag = "console_tab_hand",
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(0)
-                    },
-                )
-                ConsoleTabItem(
-                    selected = selectedTab == 1,
-                    icon = Icons.Default.Handshake,
-                    label = strings.tabTradeDesk,
-                    badgeCount = totalPendingOfferCount,
-                    badgeContainerColor = if (incomingOfferCount > 0) LacquerRed else BurnishedGold,
-                    testTag = "console_tab_trade",
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(1)
-                    },
-                )
-                ConsoleTabItem(
-                    selected = selectedTab == 2,
-                    icon = Icons.Default.ReceiptLong,
-                    label = strings.tabLedger,
-                    badgeCount = unreadLedgerCount,
-                    badgeContainerColor = MahoganyInk,
-                    testTag = "console_tab_ledger",
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(2)
-                    },
-                )
             }
 
             HorizontalDivider(color = HairlineSepia)
@@ -377,308 +305,6 @@ fun MatchConsolePane(
             }
         }
     }
-}
-
-@Composable
-private fun PinnedPhaseActionBar(
-    gameState: GameState,
-    viewingPlayer: PlayerState,
-    selectedKeepLots: Set<Int>,
-    selectedShopToBuild: String?,
-    incomingOfferCount: Int,
-    isFullScreen: Boolean,
-    onToggleFullScreen: () -> Unit,
-    onConfirmKeepLots: () -> Unit,
-    onDrawShops: () -> Unit,
-    onToggleDoneTrading: () -> Unit,
-    onToggleDoneBuilding: () -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    val phase = gameState.phaseEnum()
-    val quota = ChinatownEngine.quotaFor(gameState.players.size, gameState.year)
-
-    val phaseIcon: ImageVector
-    val cueTitle: String
-    val cueAccent: Color
-    var ctaLabel: String? = null
-    var ctaEnabled = true
-    var ctaColor = LacquerRed
-    var ctaTag = "pinned_phase_cta"
-    var onCtaClick: (() -> Unit)? = null
-
-    when (phase) {
-        GamePhase.DEAL_LOTS -> {
-            phaseIcon = Icons.Default.Map
-            val needed = minOf(quota.keepLots, viewingPlayer.dealtLotIds.size)
-            if (viewingPlayer.lotSelectionDone) {
-                cueTitle = strings.stepCueWaitOthers
-                cueAccent = ImperialJade
-            } else {
-                cueTitle = String.format(
-                    strings.selectDealtCardsPrompt,
-                    strings.digits(needed),
-                    strings.digits(viewingPlayer.dealtLotIds.size),
-                )
-                cueAccent = LacquerRed
-                ctaLabel = "${strings.digits(selectedKeepLots.size)}/${strings.digits(needed)}"
-                ctaEnabled = selectedKeepLots.size == needed
-                ctaColor = ImperialJade
-                ctaTag = "pinned_confirm_keep_lots_button"
-                onCtaClick = onConfirmKeepLots
-            }
-        }
-        GamePhase.DRAW_SHOPS -> {
-            phaseIcon = Icons.Default.Storefront
-            if (viewingPlayer.shopsDrawnThisYear) {
-                cueTitle = strings.stepCueWaitOthers
-                cueAccent = ImperialJade
-            } else {
-                cueTitle = String.format(strings.yearShopDrawTitle, strings.digits(gameState.year))
-                cueAccent = BurnishedGold
-                ctaLabel = String.format(strings.drawShopsButton, strings.digits(quota.drawShops))
-                ctaEnabled = true
-                ctaColor = LacquerRed
-                ctaTag = "pinned_draw_shops_button"
-                onCtaClick = onDrawShops
-            }
-        }
-        GamePhase.TRADE -> {
-            phaseIcon = Icons.Default.Handshake
-            val doneCount = gameState.players.count { it.doneTrading }
-            cueTitle = if (viewingPlayer.doneTrading) {
-                "${strings.stepCueWaitOthers} (${strings.digits(doneCount)}/${strings.digits(gameState.players.size)})"
-            } else if (incomingOfferCount > 0) {
-                "${strings.digits(incomingOfferCount)} ${strings.incomingOffersHeader.lowercase()}"
-            } else {
-                strings.negotiateOrReady
-            }
-            cueAccent = if (incomingOfferCount > 0) LacquerRed else ImperialJade
-            ctaLabel = if (viewingPlayer.doneTrading) strings.reopenTradeButton else strings.doneTradingButton
-            ctaEnabled = true
-            ctaColor = if (viewingPlayer.doneTrading) MaterialTheme.colorScheme.outline else ImperialJade
-            ctaTag = "pinned_done_trading_button"
-            onCtaClick = onToggleDoneTrading
-        }
-        GamePhase.BUILD -> {
-            phaseIcon = Icons.Default.Construction
-            val vacantCount = ChinatownEngine.ownedLotsForPlayer(gameState, viewingPlayer.id)
-                .count { it.businessType == null }
-            cueTitle = if (viewingPlayer.doneBuilding) {
-                strings.stepCueWaitOthers
-            } else if (selectedShopToBuild != null) {
-                val biz = BusinessType.fromNameSafe(selectedShopToBuild)
-                val bizLabel = biz?.let { strings.businessName(it) } ?: selectedShopToBuild
-                String.format(strings.tapGreenVacantHint, bizLabel)
-            } else {
-                String.format(strings.buildOnVacantTitle, strings.digits(vacantCount))
-            }
-            cueAccent = ImperialJade
-            ctaLabel = if (viewingPlayer.doneBuilding) strings.reopenTradeButton else strings.readyCaps
-            ctaEnabled = true
-            ctaColor = if (viewingPlayer.doneBuilding) MaterialTheme.colorScheme.outline else LacquerRed
-            ctaTag = "pinned_done_building_button"
-            onCtaClick = onToggleDoneBuilding
-        }
-        else -> {
-            phaseIcon = Icons.Default.CheckCircle
-            cueTitle = strings.phaseTitle(phase)
-            cueAccent = BurnishedGold
-        }
-    }
-
-    val barBg by animateColorAsState(
-        targetValue = if (isFullScreen) Color(0xFF2B1C17) else Color(0xFFF6ECDA),
-        label = "pinnedBarBg",
-    )
-    val titleColor = if (isFullScreen) IvoryCardSurface else MahoganyInk
-
-    Surface(
-        color = barBg,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("pinned_phase_action_bar"),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(cueAccent.copy(alpha = if (isFullScreen) 0.28f else 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = phaseIcon,
-                    contentDescription = null,
-                    tint = if (isFullScreen) BurnishedGoldBright else cueAccent,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = cueTitle,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            if (ctaLabel != null && onCtaClick != null) {
-                Button(
-                    onClick = onCtaClick,
-                    enabled = ctaEnabled,
-                    colors = ButtonDefaults.buttonColors(containerColor = ctaColor),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag(ctaTag),
-                ) {
-                    Text(
-                        text = ctaLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = IvoryCardSurface,
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            // Expand / Collapse Full-Screen Toggle Pill with animated state transition
-            val toggleDesc = if (isFullScreen) strings.defaultSplitConsoleLabel else strings.fullScreenConsoleLabel
-            val toggleBg by animateColorAsState(
-                targetValue = if (isFullScreen) BurnishedGoldBright else MahoganyInk,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "toggleBg",
-            )
-            val toggleIconTint by animateColorAsState(
-                targetValue = if (isFullScreen) MahoganyInk else BurnishedGoldBright,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "toggleIconTint",
-            )
-            val toggleTextTint by animateColorAsState(
-                targetValue = if (isFullScreen) MahoganyInk else IvoryCardSurface,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                label = "toggleTextTint",
-            )
-            Surface(
-                onClick = onToggleFullScreen,
-                shape = RoundedCornerShape(10.dp),
-                color = toggleBg,
-                border = BorderStroke(1.dp, BurnishedGold),
-                modifier = Modifier
-                    .height(38.dp)
-                    .semantics { contentDescription = toggleDesc }
-                    .testTag("console_fullscreen_toggle"),
-            ) {
-                AnimatedContent(
-                    targetState = isFullScreen,
-                    transitionSpec = {
-                        (slideInVertically(
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                            initialOffsetY = { if (targetState) it / 2 else -it / 2 },
-                        ) + fadeIn(tween(180))) togetherWith (slideOutVertically(
-                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-                            targetOffsetY = { if (targetState) -it / 2 else it / 2 },
-                        ) + fadeOut(tween(140)))
-                    },
-                    label = "togglePillContent",
-                ) { expanded ->
-                    val labelText = if (expanded) strings.defaultSplitConsoleLabel else strings.fullScreenConsoleLabel
-                    Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                            contentDescription = labelText,
-                            tint = toggleIconTint,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = labelText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = toggleTextTint,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ConsoleTabItem(
-    selected: Boolean,
-    icon: ImageVector,
-    label: String,
-    badgeCount: Int,
-    badgeContainerColor: Color,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    Tab(
-        selected = selected,
-        onClick = onClick,
-        modifier = Modifier
-            .height(50.dp)
-            .testTag(testTag),
-        content = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-            ) {
-                BadgedBox(
-                    badge = {
-                        if (badgeCount > 0) {
-                            Badge(
-                                containerColor = badgeContainerColor,
-                                contentColor = IvoryCardSurface,
-                                modifier = Modifier.testTag("${testTag}_badge"),
-                            ) {
-                                Text(
-                                    text = if (badgeCount > 99) "99+" else strings.digits(badgeCount),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = label,
-                        tint = if (selected) LacquerRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    ),
-                    color = if (selected) LacquerRed else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
