@@ -68,7 +68,8 @@ class NearbyConnectionsManager(context: Context) {
         private const val SERVICE_ID = "com.aistudio.chinatown.vrmkqz.nearby"
     }
 
-    private val client = Nearby.getConnectionsClient(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val client by lazy { Nearby.getConnectionsClient(appContext) }
     private val moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()

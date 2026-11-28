@@ -98,7 +98,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private val prefs = UserPreferencesStore(application)
     val soundManager = ChinatownSoundManager(application)
     val nearbyManager = NearbyConnectionsManager(application)
-    private val firestoreRepo = FirestoreOnlineRepository(application)
+    private var cachedFirestoreRepo: FirestoreOnlineRepository? = null
+
+    private fun getFirestoreRepo(): FirestoreOnlineRepository? {
+        cachedFirestoreRepo?.let { return it }
+        return runCatching { FirestoreOnlineRepository(getApplication()) }
+            .getOrNull()
+            ?.also { cachedFirestoreRepo = it }
+    }
+
+    private fun currentOnlineUser() = runCatching { Firebase.auth.currentUser }.getOrNull()
 
     private val _uiState = MutableStateFlow(SessionUiState())
     val uiState: StateFlow<SessionUiState> = _uiState.asStateFlow()
@@ -392,6 +401,20 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startOnlineObserversForSignedInUser(uid: String) {
         if (uid.isBlank()) return
         stopOnlineObservers()
+        val repo = getFirestoreRepo()
+        if (repo == null) {
+            _uiState.update {
+                it.copy(
+                    onlineRoomsState = OnlineUiState.Error(
+                        "Online multiplayer is unavailable in this build (Firebase config not bundled)."
+                    ),
+                    matchHistoryState = OnlineUiState.Error(
+                        "Match history requires Firebase configuration."
+                    ),
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 onlineRoomsState = OnlineUiState.Loading,
@@ -399,7 +422,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         myRoomsJob = viewModelScope.launch {
-            firestoreRepo.observeMyRooms()
+            repo.observeMyRooms()
                 .map<List<OnlineRoomSummary>, OnlineUiState<List<OnlineRoomSummary>>> { OnlineUiState.Success(it) }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
@@ -413,7 +436,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
         }
         historyJob = viewModelScope.launch {
-            firestoreRepo.observeMatchHistory()
+            repo.observeMatchHistory()
                 .map<List<MatchRecord>, OnlineUiState<List<MatchRecord>>> { OnlineUiState.Success(it) }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
@@ -449,7 +472,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun createOnlineRoom(onCreated: (String) -> Unit = {}) {
-        val currentUser = Firebase.auth.currentUser
+        val repo = getFirestoreRepo()
+        if (repo == null) {
+            postBanner("Online multiplayer requires Firebase configuration in this build.")
+            return
+        }
+        val currentUser = currentOnlineUser()
         if (currentUser == null) {
             postBanner("Sign in with Google first to create an online room.")
             return
@@ -457,7 +485,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val playerName = _uiState.value.localDisplayName.ifBlank { currentUser.displayName ?: "Host" }
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
-            firestoreRepo.createRoom(playerName)
+            repo.createRoom(playerName)
                 .onSuccess { code ->
                     _uiState.update { it.copy(isOnlineBusy = false) }
                     openOnlineRoom(code)
@@ -471,7 +499,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun joinOnlineRoom(roomCode: String, onJoined: (String) -> Unit = {}) {
-        val currentUser = Firebase.auth.currentUser
+        val repo = getFirestoreRepo()
+        if (repo == null) {
+            postBanner("Online multiplayer requires Firebase configuration in this build.")
+            return
+        }
+        val currentUser = currentOnlineUser()
         if (currentUser == null) {
             postBanner("Sign in with Google first to join a room.")
             return
@@ -479,7 +512,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val playerName = _uiState.value.localDisplayName.ifBlank { currentUser.displayName ?: "Player" }
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
-            firestoreRepo.joinRoom(roomCode, playerName)
+            repo.joinRoom(roomCode, playerName)
                 .onSuccess { code ->
                     _uiState.update { it.copy(isOnlineBusy = false) }
                     openOnlineRoom(code)
@@ -493,14 +526,15 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun openOnlineRoom(roomCode: String) {
-        val uid = Firebase.auth.currentUser?.uid ?: return
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
         activeRoomJob?.cancel()
         roomActionsJob?.cancel()
         processedOnlineActionIds.clear()
         _uiState.update { it.copy(activeOnlineRoomCode = roomCode) }
 
         activeRoomJob = viewModelScope.launch {
-            firestoreRepo.observeRoom(roomCode)
+            repo.observeRoom(roomCode)
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -533,9 +567,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun startHostOnlineActionProcessor(roomCode: String) {
+        val repo = getFirestoreRepo() ?: return
         roomActionsJob?.cancel()
         roomActionsJob = viewModelScope.launch {
-            firestoreRepo.observeRoomActions(roomCode)
+            repo.observeRoomActions(roomCode)
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -553,6 +588,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         roomCode: String,
         envelopes: List<OnlineActionEnvelope>,
     ) {
+        val repo = getFirestoreRepo() ?: return
         val pending = envelopes.filter { !it.processed && it.actionId !in processedOnlineActionIds }
         if (pending.isEmpty()) return
         var latestState = _uiState.value.activeOnlineRoom?.gameState ?: _uiState.value.gameState ?: return
@@ -565,16 +601,17 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     latestState = updated
                     mutated = true
                 }
-            firestoreRepo.markActionProcessed(roomCode, env.actionId)
+            repo.markActionProcessed(roomCode, env.actionId)
         }
         if (mutated) {
-            firestoreRepo.publishHostGameState(roomCode, latestState)
+            repo.publishHostGameState(roomCode, latestState)
                 .onFailure { err -> postBanner(err.message ?: "Failed to sync room state.") }
         }
     }
 
     fun startOnlineMatchAsHost() {
-        val uid = Firebase.auth.currentUser?.uid ?: return
+        val repo = getFirestoreRepo() ?: return
+        val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
         if (room.hostUid != uid) return
         if (room.roster.size !in 3..5) {
@@ -588,7 +625,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         )
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
-            firestoreRepo.publishHostGameState(room.roomCode, state, status = "IN_PROGRESS")
+            repo.publishHostGameState(room.roomCode, state, status = "IN_PROGRESS")
                 .onSuccess {
                     _uiState.update {
                         it.copy(
@@ -614,7 +651,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         activeRoomJob = null
         roomActionsJob = null
         viewModelScope.launch {
-            firestoreRepo.leaveLobby(room)
+            getFirestoreRepo()?.leaveLobby(room)
             _uiState.update {
                 it.copy(activeOnlineRoomCode = null, activeOnlineRoom = null, gameState = null)
             }
@@ -622,6 +659,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun maybeArchiveOnlineMatch(state: GameState, uid: String) {
+        val repo = getFirestoreRepo() ?: return
         if (state.sessionId in _uiState.value.archivedMatchSessionIds) return
         val me = state.playerById(uid) ?: return
         val sorted = state.players.sortedByDescending { it.cash }
@@ -631,7 +669,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             .count { it.ownerId == uid && it.complete }
         _uiState.update { it.copy(archivedMatchSessionIds = it.archivedMatchSessionIds + state.sessionId) }
         viewModelScope.launch {
-            firestoreRepo.archiveMatchRecord(
+            repo.archiveMatchRecord(
                 MatchRecord(
                     mode = state.mode,
                     playerName = me.name,
@@ -899,7 +937,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             GameMode.ONLINE -> {
-                val uid = Firebase.auth.currentUser?.uid ?: return
+                val repo = getFirestoreRepo() ?: return
+                val uid = currentOnlineUser()?.uid ?: return
                 val room = _uiState.value.activeOnlineRoom ?: return
                 if (room.hostUid == uid) {
                     ChinatownEngine.applyAction(current, action)
@@ -913,7 +952,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 )
                             }
                             viewModelScope.launch {
-                                firestoreRepo.publishHostGameState(room.roomCode, updated)
+                                repo.publishHostGameState(room.roomCode, updated)
                                     .onFailure { err -> postBanner(err.message ?: "Failed to sync move.") }
                             }
                         }
@@ -922,7 +961,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                 } else {
                     viewModelScope.launch {
-                        firestoreRepo.submitPlayerAction(room, action)
+                        repo.submitPlayerAction(room, action)
                             .onSuccess {
                                 _uiState.update {
                                     it.copy(
