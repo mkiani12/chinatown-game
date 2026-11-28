@@ -1,23 +1,25 @@
-# GitHub CI/CD & First Release (`v1.0.0`) Guide
+# GitHub CI/CD & Ready-to-Install Release (`v1.0.0`) Guide
 
-## Workflows Included
+## Automated Pipelines Included
 
-- **`.github/workflows/android-ci.yml`**: Runs unit tests (`:app:testDebugUnitTest`), builds the Debug APK, and runs Android Lint on every push and pull request to `main`/`master`.
-- **`.github/workflows/release.yml`**: Runs on any pushed semantic version tag (`v*.*.*`) or manually via **Actions -> Release Chinatown 1965 -> Run workflow**. It executes unit tests, builds APK (and Play-signed Release APK + AAB when signing secrets are configured), generates `SHA256SUMS.txt`, and publishes a GitHub Release.
+- **`.github/workflows/android-ci.yml`**: On every push or PR to `main`/`master`, runs unit tests, builds & `apksigner`-verifies a signed ready-to-install Release APK, runs Android Lint, and uploads the APK artifact.
+- **`.github/workflows/release.yml`**: On any pushed semantic version tag (`v*.*.*`) or manual run from **Actions -> Release Chinatown 1965**, runs unit tests, builds & verifies the signed ready-to-install **Release APK** (`Chinatown1965-<tag>.apk`) and **AAB** (`Chinatown1965-<tag>.aab`), generates `SHA256SUMS.txt`, and attaches all binaries directly to the GitHub Release page.
 
-## Publishing the First Release (`v1.0.0`)
+## Publishing `v1.0.0` With Attached Ready-to-Install APK
 
 1. Push this project to your GitHub repository (via **AI Studio -> Push to GitHub** or local git push).
-2. Create and push the `v1.0.0` tag:
-   ```bash
-   git tag -a v1.0.0 -m "Release v1.0.0 — Chinatown 1965"
-   git push origin v1.0.0
-   ```
-   *(Alternatively, open **Actions -> Release Chinatown 1965 -> Run workflow** in GitHub and click **Run workflow** with `tag_name = v1.0.0`.)*
+2. Trigger the `v1.0.0` release using **either** method:
+   - **Git CLI**:
+     ```bash
+     git tag -a v1.0.0 -m "Release v1.0.0 — Chinatown 1965"
+     git push origin v1.0.0
+     ```
+   - **GitHub Web UI (one-click)**: Open **Actions -> Release Chinatown 1965 -> Run workflow**, keep `tag_name = v1.0.0`, and click **Run workflow** (it automatically creates and pushes the `v1.0.0` tag and publishes the release).
 
-## Optional Repository Secrets (For Play-Store-Signed Release APK & AAB)
+## Signing Behavior & Optional Play Store Secrets
 
-In **GitHub Repository -> Settings -> Secrets and variables -> Actions**, you may add:
+- **Out-of-the-box (zero setup)**: If no release keystore secrets are set yet, the pipeline signs the Release APK & AAB using a consistent key derived from `debug.keystore.base64`, verifies the APK with `apksigner verify`, and attaches `Chinatown1965-v1.0.0.apk` ready for immediate installation on Android phones (and clean in-place upgrades across future releases).
+- **Play Store Production Signing (optional)**: Add these repository secrets under **Settings -> Secrets and variables -> Actions** to sign releases with your own Google Play upload keystore:
 
 | Secret Name | Purpose |
 | --- | --- |
@@ -25,5 +27,3 @@ In **GitHub Repository -> Settings -> Secrets and variables -> Actions**, you ma
 | `STORE_PASSWORD` | Keystore password |
 | `KEY_PASSWORD` | Key password for alias `upload` |
 | `GOOGLE_SERVICES_JSON_BASE64` | Optional base64-encoded `app/google-services.json` if excluded from Git |
-
-If the release keystore secrets are not yet set, `release.yml` still succeeds and attaches the installable `Chinatown1965-v1.0.0-debug.apk` and `SHA256SUMS.txt`.

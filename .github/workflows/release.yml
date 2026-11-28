@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   release:
-    name: Build & Publish GitHub Release
+    name: Test, Build Signed Binaries & Publish Release
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -26,12 +26,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve release tag
+      - name: Resolve and ensure release tag
         id: meta
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TAG="${{ github.event.inputs.tag_name }}"
+            if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "$TAG" -m "Release $TAG — Chinatown 1965"
+              git push origin "$TAG"
+            fi
           else
             TAG="${GITHUB_REF_NAME}"
           fi
@@ -48,7 +54,7 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare keystores and build config
+      - name: Prepare signing keystores and build config
         id: signing
         shell: bash
         env:
@@ -79,45 +85,62 @@ jobs:
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-            echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=release_secret" >> "$GITHUB_OUTPUT"
+            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
+            # Fallback to consistent repo signing key re-aliased as 'upload' so
+            # the release APK is always signed, verifiable, and ready to install on Android.
+            cp debug.keystore my-upload-key.jks
+            keytool -changealias \
+              -keystore my-upload-key.jks \
+              -storepass android \
+              -alias androiddebugkey \
+              -destalias upload
+            echo "signing_mode=consistent_fallback" >> "$GITHUB_OUTPUT"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           fi
+          echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run unit test gate
         run: gradle :app:testDebugUnitTest --stacktrace
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --stacktrace
-
-      - name: Build Signed Release APK and AAB
-        if: steps.signing.outputs.has_release_signing == 'true'
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Build Signed Release APK and Android App Bundle (AAB)
         run: gradle :app:assembleRelease :app:bundleRelease --stacktrace
 
-      - name: Stage release artifacts and checksums
+      - name: Verify APK signature is ready to install
+        shell: bash
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_PATH"
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_PATH"
+          else
+            jarsigner -verify "$APK_PATH"
+          fi
+
+      - name: Stage release binaries and SHA-256 checksums
         shell: bash
         run: |
           mkdir -p release-dist
           TAG="${{ steps.meta.outputs.tag }}"
 
-          cp app/build/outputs/apk/debug/app-debug.apk "release-dist/Chinatown1965-${TAG}-debug.apk"
-
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk "release-dist/Chinatown1965-${TAG}-release.apk"
-          fi
-
-          if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
-            cp app/build/outputs/bundle/release/app-release.aab "release-dist/Chinatown1965-${TAG}.aab"
-          fi
+          cp app/build/outputs/apk/release/app-release.apk "release-dist/Chinatown1965-${TAG}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release-dist/Chinatown1965-${TAG}.aab"
 
           (cd release-dist && sha256sum * > SHA256SUMS.txt)
           ls -lh release-dist
 
-      - name: Publish GitHub Release
+      - name: Upload release binaries as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chinatown-1965-release-${{ steps.meta.outputs.tag }}
+          path: release-dist/*
+          retention-days: 90
+
+      - name: Publish GitHub Release with ready-to-install APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
@@ -125,11 +148,19 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
-          files: release-dist/*
+          files: |
+            release-dist/Chinatown1965-${{ steps.meta.outputs.tag }}.apk
+            release-dist/Chinatown1965-${{ steps.meta.outputs.tag }}.aab
+            release-dist/SHA256SUMS.txt
           body: |
             ## Chinatown 1965 — ${{ steps.meta.outputs.tag }}
 
             Classic 6-year, 3–5 player **Chinatown** tabletop adaptation for Android.
+
+            ### Quick Install (Android)
+            1. Download **`Chinatown1965-${{ steps.meta.outputs.tag }}.apk`** from the **Assets** section below.
+            2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Install**.
+            3. Optional: Verify file integrity using `SHA256SUMS.txt`.
 
             ### Highlights
             - **Three Multiplayer Modes**: Pass-and-Play (with privacy hand-off curtains), Offline Local Wi-Fi & Bluetooth (`Nearby Connections`), and Live Online Cloud Rooms (Firebase Firestore + Google Sign-In)
@@ -139,5 +170,3 @@ jobs:
             - **Interactive Onboarding Tutorial**: 4-step hands-on orientation for the Year track, shop chains, and trading
             - **Bilingual English & Persian (RTL)**: Instant language toggle with `Vazirmatn` typography and Persian numerals
             - **Tactile Haptics & 1960s Tabletop Sound Effects**: Synchronized haptics and procedural SoundPool audio with mute toggle
-
-            Verify downloads against `SHA256SUMS.txt`.
