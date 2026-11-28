@@ -323,6 +323,41 @@ class ChinatownEngineTest {
         assertTrue(secondEval.matchMilestones.any { it.spec.id == com.example.game.achievements.AchievementId.FIRST_MONOPOLY && !it.isFirstTimeUnlock })
         assertEquals(2, secondEval.updatedState.matchesCompleted)
     }
+
+    @Test
+    fun endGameSummaryComputesWinnerStatsTieBreakersAndCrownJewel() {
+        var state = ChinatownEngine.createNewGame("summary_test", GameMode.PASS_AND_PLAY, threeSeats, seed = 21L)
+        val lots = state.boardLots.toMutableMap()
+        // p2 builds a completed 3-lot Tea House ($50k/yr) on plots 1,2,3 (Block 1) and owns plot 17 (Block 2)
+        listOf(1, 2, 3).forEach { id ->
+            lots[id.toString()] = com.example.game.model.LotState(id, "p2", BusinessType.TEA_HOUSE.name)
+        }
+        lots["17"] = com.example.game.model.LotState(17, "p2", BusinessType.FLORIST.name)
+
+        // p1 ties p2 on cash ($620k) but has 0 completed monopolies
+        val updatedPlayers = state.players.map { p ->
+            when (p.id) {
+                "p1" -> p.copy(cash = 620_000, dealsClosed = 3, cashSpentInTrades = 40_000, lastRoundIncome = 80_000)
+                "p2" -> p.copy(cash = 620_000, dealsClosed = 5, cashSpentInTrades = 90_000, lastRoundIncome = 60_000, avatarId = 7)
+                else -> p.copy(cash = 410_000, dealsClosed = 2, cashSpentInTrades = 20_000, lastRoundIncome = 40_000)
+            }
+        }
+        state = state.copy(year = 6, phase = GamePhase.GAME_OVER.name, players = updatedPlayers, boardLots = lots)
+
+        val summary = com.example.ui.components.computeEndGameSummary(state)
+        assertEquals("p2", summary.winner.player.id)
+        assertEquals(7, summary.winner.player.avatarId)
+        assertEquals(1, summary.winner.rank)
+        assertTrue(summary.isCashTie)
+        assertEquals(0, summary.leadOverSecond)
+        assertEquals(1, summary.winner.completedMonopolies)
+        assertEquals(4, summary.winner.ownedPlots)
+        assertEquals(2, summary.winner.distinctBlocks)
+        assertEquals(BusinessType.TEA_HOUSE.name, summary.winner.crownJewel?.businessType)
+        assertEquals(1, summary.totalCompletedMonopolies)
+        assertEquals(150_000, summary.totalTradeCashVolume)
+        assertEquals(listOf("p2", "p1", "p3"), summary.rankedPlayers.map { it.player.id })
+    }
 }
 
 

@@ -1,12 +1,17 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +49,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,8 +88,8 @@ import com.example.ui.components.BotChipTag
 import com.example.ui.components.BusinessEmblemIcon
 import com.example.ui.components.ChinatownBoardCanvas
 import com.example.ui.components.EndGameAchievementPopupDialog
+import com.example.ui.components.EndGameVictoryOverlay
 import com.example.ui.components.MatchConsolePane
-import com.example.ui.components.MatchMilestonesStrip
 import com.example.ui.components.ParchmentTradeDeskModal
 import com.example.ui.components.PixelAvatarMedallion
 import com.example.ui.components.PlayerTurnDashboard
@@ -94,7 +98,6 @@ import com.example.ui.components.rememberBoardHaptics
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.BurnishedGoldBright
-import com.example.ui.theme.BurnishedGoldContainer
 import com.example.ui.theme.HairlineSepia
 import com.example.ui.theme.ImperialJade
 import com.example.ui.theme.IvoryCardSurface
@@ -147,6 +150,7 @@ fun MatchWorkspaceScreen(
     var showTradeDeskModal by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
+    var showVictoryOverlay by rememberSaveable(gameState.sessionId) { mutableStateOf(true) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Auto-switch to Trade Desk tab when entering Phase 3, close modal when leaving Trade,
@@ -158,6 +162,10 @@ fun MatchWorkspaceScreen(
         }
         if (phase != GamePhase.TRADE) {
             showTradeDeskModal = false
+        }
+        if (phase == GamePhase.GAME_OVER) {
+            showVictoryOverlay = true
+            isConsoleFullScreen = false
         }
         if (phase == GamePhase.INCOME || phase == GamePhase.GAME_OVER) {
             soundManager?.play(BoardSfx.MILESTONE_FANFARE)
@@ -178,6 +186,10 @@ fun MatchWorkspaceScreen(
 
     BackHandler {
         when {
+            phase == GamePhase.GAME_OVER && !showVictoryOverlay -> {
+                haptics.cardTap()
+                showVictoryOverlay = true
+            }
             isConsoleFullScreen -> {
                 haptics.cardTap()
                 isConsoleFullScreen = false
@@ -226,13 +238,99 @@ fun MatchWorkspaceScreen(
         ) {
             when (phase) {
                 GamePhase.GAME_OVER -> {
-                    FinalStandingsScreen(
-                        gameState = gameState,
-                        matchAwards = uiState.lastMatchEarnedAwards,
-                        onReplayBadges = onReplayEndGameAwards,
-                        onRematch = if (gameState.modeEnum() == GameMode.PASS_AND_PLAY) onRematchPassAndPlay else null,
-                        onExitToHub = onExitToHub,
-                    )
+                    // Render the finished Year 6 Chinatown board underneath the celebratory overlay
+                    // so players see their empire glowing behind the fireworks and can inspect it anytime.
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        MatchTopHud(
+                            gameState = gameState,
+                            viewingPlayer = viewingPlayer,
+                            soundEnabled = soundEnabled,
+                            canReplaceWithBot = false,
+                            onToggleSound = onToggleSound,
+                            onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                            onReplacePlayerWithBot = onReplacePlayerWithBot,
+                            onShowRules = {
+                                haptics.cardTap()
+                                showRules = true
+                            },
+                            onRequestExit = {
+                                haptics.cardTap()
+                                showExitConfirm = true
+                            },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(10.dp)
+                                .navigationBarsPadding(),
+                        ) {
+                            ChinatownBoardCanvas(
+                                gameState = gameState,
+                                viewingPlayerId = viewingPlayer.id,
+                                focusedBlockId = uiState.focusedBlockId,
+                                selectedKeepLots = emptySet(),
+                                selectedShopToBuild = null,
+                                inspectedLotId = uiState.inspectedLotId,
+                                onFocusBlock = onFocusBlock,
+                                onLotTapped = onLotTapped,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+
+                            // Floating pill to re-open the Victory Overlay while inspecting the final board
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = !showVictoryOverlay,
+                                enter = fadeIn(tween(220)) + slideInVertically { it / 2 },
+                                exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 12.dp),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        haptics.milestoneConfirm()
+                                        showVictoryOverlay = true
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                                    border = BorderStroke(1.5.dp, BurnishedGoldBright),
+                                    shape = RoundedCornerShape(999.dp),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 8.dp),
+                                    modifier = Modifier
+                                        .height(50.dp)
+                                        .testTag("reopen_victory_overlay_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.EmojiEvents,
+                                        contentDescription = null,
+                                        tint = BurnishedGoldBright,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.victoryShowOverlayButton,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = IvoryCardSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Animated End-of-Game Victory Overlay with Fireworks & Confetti
+                    AnimatedVisibility(
+                        visible = showVictoryOverlay,
+                        enter = fadeIn(tween(280)),
+                        exit = fadeOut(tween(220)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        EndGameVictoryOverlay(
+                            gameState = gameState,
+                            matchAwards = uiState.lastMatchEarnedAwards,
+                            onReplayBadges = onReplayEndGameAwards,
+                            onInspectBoard = { showVictoryOverlay = false },
+                            onRematch = if (gameState.modeEnum() == GameMode.PASS_AND_PLAY) onRematchPassAndPlay else null,
+                            onExitToHub = onExitToHub,
+                        )
+                    }
                 }
                 else -> {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -774,136 +872,6 @@ private fun YearEndIncomeOverlay(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FinalStandingsScreen(
-    gameState: GameState,
-    matchAwards: List<UnlockedBadgeAward>,
-    onReplayBadges: () -> Unit,
-    onRematch: (() -> Unit)?,
-    onExitToHub: () -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    val ranked = remember(gameState.players) {
-        gameState.players.sortedByDescending { it.cash }
-    }
-    val chains = remember(gameState.boardLots) {
-        ChinatownEngine.computeAllBusinessChains(gameState.boardLots)
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp)
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Default.EmojiEvents,
-            contentDescription = null,
-            tint = BurnishedGold,
-            modifier = Modifier.size(64.dp),
-        )
-        Text(strings.year6Complete, style = MaterialTheme.typography.labelLarge, color = LacquerRed)
-        PixelAvatarMedallion(
-            avatarId = ranked.first().avatarId,
-            ringColor = clanColor(ranked.first().colorIndex),
-            size = 76.dp,
-            isActive = true,
-            isBot = ranked.first().isBot,
-        )
-        Text(
-            text = "${ranked.first().name} ${strings.rulesChinatownSuffix}",
-            style = MaterialTheme.typography.displayMedium,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = "${strings.winningFortuneLabel}: ${strings.formatUsd(ranked.first().cash)}",
-            style = MaterialTheme.typography.titleMedium,
-            color = ImperialJade,
-        )
-
-        if (matchAwards.isNotEmpty()) {
-            MatchMilestonesStrip(
-                awards = matchAwards,
-                onReplayPopup = onReplayBadges,
-            )
-        }
-
-        ranked.forEachIndexed { idx, player ->
-            val completed = chains.count { it.ownerId == player.id && it.complete }
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (idx == 0) BurnishedGoldContainer else IvoryCardSurface
-                ),
-                border = BorderStroke(if (idx == 0) 2.dp else 1.dp, if (idx == 0) BurnishedGold else HairlineSepia),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("#${strings.digits(idx + 1)}", style = MaterialTheme.typography.headlineMedium, color = LacquerRed)
-                        PixelAvatarMedallion(
-                            avatarId = player.avatarId,
-                            ringColor = clanColor(player.colorIndex),
-                            size = 40.dp,
-                            isBot = player.isBot,
-                        )
-                        Column {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(player.name, style = MaterialTheme.typography.titleMedium)
-                                if (player.isBot) BotChipTag()
-                            }
-                            Text(
-                                text = "${strings.digits(completed)} ${strings.completedShopsUnit} · ${strings.digits(player.dealsClosed)} ${strings.dealsUnit}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Text(
-                        text = strings.formatUsd(player.cash),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MahoganyInk,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        if (onRematch != null) {
-            Button(
-                onClick = onRematch,
-                colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("rematch_button"),
-            ) {
-                Text(strings.playAnother6Years)
-            }
-        }
-        OutlinedButton(
-            onClick = onExitToHub,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .testTag("return_hub_button"),
-        ) {
-            Text(strings.returnToHomeHub)
         }
     }
 }
