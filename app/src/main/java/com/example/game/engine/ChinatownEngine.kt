@@ -60,6 +60,74 @@ object ChinatownEngine {
         }
     }
 
+    /**
+     * Ensures players entering with the exact same name (case-insensitive) are
+     * marked sequentially as "Name 1", "Name 2", ... while leaving unique names unchanged.
+     */
+    fun deduplicateSeatNames(seats: List<LobbySeat>): List<LobbySeat> {
+        val cleaned = seats.mapIndexed { idx, seat ->
+            seat.copy(name = seat.name.trim().ifBlank { "Player ${idx + 1}" })
+        }
+        val countsByLower = cleaned.groupingBy { it.name.lowercase() }.eachCount()
+        val seenByLower = mutableMapOf<String, Int>()
+        return cleaned.map { seat ->
+            val key = seat.name.lowercase()
+            if ((countsByLower[key] ?: 0) > 1) {
+                val n = (seenByLower[key] ?: 0) + 1
+                seenByLower[key] = n
+                seat.copy(name = "${seat.name} $n")
+            } else {
+                seat
+            }
+        }
+    }
+
+    fun replacePlayerWithBot(
+        state: GameState,
+        playerId: String,
+        reason: String? = null,
+    ): GameState {
+        val target = state.playerById(playerId) ?: return state
+        if (target.isBot) return state
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == playerId) p.copy(isBot = true) else p
+        }
+        val summary = reason ?: "${target.name} left the table — Smart Bot took over their empire."
+        val event = LedgerEvent(
+            id = UUID.randomUUID().toString(),
+            year = state.year,
+            summary = summary,
+            category = "INFO",
+        )
+        return state.copy(
+            revision = state.revision + 1,
+            players = updatedPlayers,
+            ledger = (state.ledger + event).takeLast(60),
+        )
+    }
+
+    fun restoreHumanPlayer(
+        state: GameState,
+        playerId: String,
+    ): GameState {
+        val target = state.playerById(playerId) ?: return state
+        if (!target.isBot) return state
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == playerId) p.copy(isBot = false) else p
+        }
+        val event = LedgerEvent(
+            id = UUID.randomUUID().toString(),
+            year = state.year,
+            summary = "${target.name} reconnected and resumed control from Smart Bot.",
+            category = "INFO",
+        )
+        return state.copy(
+            revision = state.revision + 1,
+            players = updatedPlayers,
+            ledger = (state.ledger + event).takeLast(60),
+        )
+    }
+
     fun createNewGame(
         sessionId: String,
         mode: GameMode,
@@ -68,6 +136,7 @@ object ChinatownEngine {
     ): GameState {
         require(seats.size in 3..5) { "Chinatown requires 3 to 5 players." }
         val rng = Random(seed)
+        val normalizedSeats = deduplicateSeatNames(seats)
 
         val shuffledLots = (1..85).toMutableList().apply { shuffle(rng) }
         val shuffledShops = buildList {
@@ -80,12 +149,14 @@ object ChinatownEngine {
             spec.lotId.toString() to LotState(lotId = spec.lotId)
         }
 
-        val initialPlayers = seats.map { seat ->
+        val initialPlayers = normalizedSeats.mapIndexed { idx, seat ->
             PlayerState(
                 id = seat.id,
-                name = seat.name.ifBlank { "Player" },
+                name = seat.name,
                 colorIndex = seat.colorIndex,
                 cash = STARTING_CASH,
+                avatarId = seat.avatarId.takeIf { it in 0..29 } ?: (idx % 30),
+                isBot = seat.isBot,
             )
         }
 

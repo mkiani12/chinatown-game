@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,7 +85,11 @@ import com.example.data.firebase.MatchRecord
 import com.example.data.firebase.OnlineRoomSummary
 import com.example.data.nearby.NearbyConnectionUiState
 import com.example.data.nearby.NearbyRole
+import com.example.game.engine.ChinatownEngine
 import com.example.game.model.LobbySeat
+import com.example.ui.components.BotChipTag
+import com.example.ui.components.PixelAvatarMedallion
+import com.example.ui.components.SeatAvatarPickerDialog
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.BurnishedGoldContainer
@@ -110,12 +115,17 @@ fun PassAndPlayLobbyScreen(
     seats: List<LobbySeat>,
     onUpdateSeatName: (String, String) -> Unit,
     onCycleSeatColor: (String) -> Unit,
+    onUpdateSeatAvatar: (String, Int) -> Unit,
+    onToggleSeatBot: (String) -> Unit,
     onAddSeat: () -> Unit,
     onRemoveSeat: (String) -> Unit,
     onStartMatch: () -> Unit,
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
+    var pickingAvatarForSeatId by remember { mutableStateOf<String?>(null) }
+    val humanCount = seats.count { !it.isBot }
+
     Scaffold(
         containerColor = RicePaperBackground,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -166,13 +176,28 @@ fun PassAndPlayLobbyScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            // Pixel Avatar Portrait (tap to pick from 30 funny avatars)
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .clickable { pickingAvatarForSeatId = seat.id }
+                                    .testTag("seat_avatar_${seat.id}"),
+                            ) {
+                                PixelAvatarMedallion(
+                                    avatarId = seat.avatarId,
+                                    ringColor = clanColor(seat.colorIndex),
+                                    size = 48.dp,
+                                    isBot = seat.isBot,
+                                )
+                            }
+
+                            // Clan color cycle dot
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(clanColor(seat.colorIndex))
                                     .clickable { onCycleSeatColor(seat.id) }
@@ -182,18 +207,40 @@ fun PassAndPlayLobbyScreen(
                                 Text(
                                     text = strings.clanName(seat.colorIndex).take(1),
                                     color = IvoryCardSurface,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
+
                             OutlinedTextField(
                                 value = seat.name,
                                 onValueChange = { onUpdateSeatName(seat.id, it) },
-                                label = { Text("${strings.familyPrefix} ${strings.digits(idx + 1)}") },
+                                label = {
+                                    Text(
+                                        if (seat.isBot) "${strings.botSeatLabel} ${strings.digits(idx + 1)}"
+                                        else "${strings.familyPrefix} ${strings.digits(idx + 1)}"
+                                    )
+                                },
                                 singleLine = true,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("seat_name_${seat.id}"),
                             )
+
+                            // Toggle Human / Smart Bot (preserve at least 1 human seat)
+                            val canToggleBot = seat.isBot || humanCount > 1
+                            IconButton(
+                                onClick = { if (canToggleBot) onToggleSeatBot(seat.id) },
+                                enabled = canToggleBot,
+                                modifier = Modifier.testTag("seat_bot_toggle_${seat.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SmartToy,
+                                    contentDescription = if (seat.isBot) strings.botSeatLabel else strings.humanSeatLabel,
+                                    tint = if (seat.isBot) ImperialJade else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                )
+                            }
+
                             if (seats.size > 3) {
                                 IconButton(
                                     onClick = { onRemoveSeat(seat.id) },
@@ -240,6 +287,19 @@ fun PassAndPlayLobbyScreen(
                 }
             }
         }
+    }
+
+    val seatBeingEdited = seats.firstOrNull { it.id == pickingAvatarForSeatId }
+    if (seatBeingEdited != null) {
+        SeatAvatarPickerDialog(
+            seatName = seatBeingEdited.name.ifBlank { strings.familyPrefix },
+            currentAvatarId = seatBeingEdited.avatarId,
+            onSelect = { avatarId ->
+                onUpdateSeatAvatar(seatBeingEdited.id, avatarId)
+                pickingAvatarForSeatId = null
+            },
+            onDismiss = { pickingAvatarForSeatId = null },
+        )
     }
 }
 
@@ -778,11 +838,14 @@ private fun OnlineLobbyContent(
                 }
             }
 
+            val displayRoster = remember(activeRoom.roster) {
+                ChinatownEngine.deduplicateSeatNames(activeRoom.roster)
+            }
             Text(
-                text = "${strings.seatedFamilies} (${strings.digits(activeRoom.roster.size)}/${strings.digits(5)})",
+                text = "${strings.seatedFamilies} (${strings.digits(displayRoster.size)}/${strings.digits(5)})",
                 style = MaterialTheme.typography.labelLarge,
             )
-            activeRoom.roster.forEach { seat -> SeatRowCard(seat) }
+            displayRoster.forEach { seat -> SeatRowCard(seat) }
 
             if (activeRoom.hostUid == uid) {
                 val canStart = activeRoom.roster.size in 3..5 && !uiState.isOnlineBusy
@@ -958,14 +1021,20 @@ private fun SeatRowCard(seat: LobbySeat) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(clanColor(seat.colorIndex)),
+            PixelAvatarMedallion(
+                avatarId = seat.avatarId,
+                ringColor = clanColor(seat.colorIndex),
+                size = 40.dp,
+                isBot = seat.isBot,
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(seat.name, style = MaterialTheme.typography.titleSmall)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(seat.name, style = MaterialTheme.typography.titleSmall)
+                    if (seat.isBot) BotChipTag()
+                }
                 val clanLabel = if (strings.isPersian) "${strings.clanSuffix} ${strings.clanName(seat.colorIndex)}"
                 else "${strings.clanName(seat.colorIndex)} ${strings.clanSuffix}"
                 Text(

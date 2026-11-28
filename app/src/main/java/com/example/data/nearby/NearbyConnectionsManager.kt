@@ -34,6 +34,7 @@ data class NearbyWirePacket(
     val type: String, // "ROSTER_SYNC", "STATE_SYNC", "PLAYER_ACTION", "HELLO"
     val senderName: String? = null,
     val senderPlayerId: String? = null,
+    val senderAvatarId: Int? = null,
     val roster: List<LobbySeat>? = null,
     val gameState: GameState? = null,
     val action: PlayerAction? = null,
@@ -81,9 +82,13 @@ class NearbyConnectionsManager(context: Context) {
     private val _incomingPackets = MutableSharedFlow<Pair<String, NearbyWirePacket>>(extraBufferCapacity = 32)
     val incomingPackets: SharedFlow<Pair<String, NearbyWirePacket>> = _incomingPackets.asSharedFlow()
 
+    private val _disconnectedEndpoints = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val disconnectedEndpoints: SharedFlow<String> = _disconnectedEndpoints.asSharedFlow()
+
     private val pendingEndpointNames = mutableMapOf<String, String>()
     private var localPlayerName: String = "Player"
     private var localPlayerId: String = ""
+    private var localAvatarId: Int = 0
 
     private val payloadCallback = object : PayloadCallback() {
         override fun onPayloadReceived(endpointId: String, payload: Payload) {
@@ -141,6 +146,7 @@ class NearbyConnectionsManager(context: Context) {
                                 type = "HELLO",
                                 senderName = localPlayerName,
                                 senderPlayerId = localPlayerId,
+                                senderAvatarId = localAvatarId,
                             )
                         )
                     }
@@ -165,9 +171,10 @@ class NearbyConnectionsManager(context: Context) {
             _state.value = _state.value.copy(
                 connectedEndpoints = updated,
                 hostEndpointId = if (lostHost) null else _state.value.hostEndpointId,
-                statusMessage = if (lostHost) "Disconnected from host table." else "$name disconnected.",
+                statusMessage = if (lostHost) "Disconnected from host table." else "$name disconnected (Smart Bot replacing).",
                 errorMessage = if (lostHost) "Connection to Host was lost. Reconnect to resume." else null,
             )
+            _disconnectedEndpoints.tryEmit(endpointId)
         }
     }
 
@@ -187,10 +194,11 @@ class NearbyConnectionsManager(context: Context) {
         }
     }
 
-    fun startHosting(hostDisplayName: String, playerId: String) {
+    fun startHosting(hostDisplayName: String, playerId: String, avatarId: Int = 0) {
         stopAll()
         localPlayerName = hostDisplayName.ifBlank { "Host" }
         localPlayerId = playerId
+        localAvatarId = avatarId
         val options = AdvertisingOptions.Builder()
             .setStrategy(Strategy.P2P_STAR)
             .build()
@@ -209,10 +217,11 @@ class NearbyConnectionsManager(context: Context) {
             }
     }
 
-    fun startScanning(guestDisplayName: String, playerId: String) {
+    fun startScanning(guestDisplayName: String, playerId: String, avatarId: Int = 0) {
         stopAll()
         localPlayerName = guestDisplayName.ifBlank { "Player" }
         localPlayerId = playerId
+        localAvatarId = avatarId
         val options = DiscoveryOptions.Builder()
             .setStrategy(Strategy.P2P_STAR)
             .build()

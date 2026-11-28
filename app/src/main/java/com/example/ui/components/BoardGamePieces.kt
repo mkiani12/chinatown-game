@@ -214,6 +214,8 @@ fun BuildingDeedCard(
     lotId: Int,
     selected: Boolean,
     onClick: () -> Unit,
+    builtBusiness: BusinessType? = null,
+    selectedColor: Color = LacquerRed,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -224,12 +226,12 @@ fun BuildingDeedCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) LacquerRed else IvoryCardSurface,
+        color = if (selected) selectedColor else IvoryCardSurface,
         border = BorderStroke(
-            width = if (selected) 2.dp else 1.2.dp,
+            width = if (selected) 2.2.dp else 1.2.dp,
             color = if (selected) BurnishedGoldBright else HairlineSepia,
         ),
-        shadowElevation = if (selected) 5.dp else 1.dp,
+        shadowElevation = if (selected) 5.dp else 1.5.dp,
         modifier = modifier
             .width(96.dp)
             .testTag("keep_lot_chip_$lotId"),
@@ -263,6 +265,12 @@ fun BuildingDeedCard(
                         tint = BurnishedGoldBright,
                         modifier = Modifier.size(14.dp),
                     )
+                } else if (builtBusiness != null) {
+                    BusinessEmblemIcon(
+                        businessType = builtBusiness,
+                        tint = Color(builtBusiness.colorHex),
+                        size = 14.dp,
+                    )
                 }
             }
             Text(
@@ -271,13 +279,39 @@ fun BuildingDeedCard(
                 color = if (selected) IvoryCardSurface else MahoganyInk,
                 fontWeight = FontWeight.Bold,
             )
-            Text(
-                text = blockName,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) IvoryCardSurface.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (builtBusiness != null) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = if (selected) MahoganyInk.copy(alpha = 0.72f) else Color(builtBusiness.colorHex).copy(alpha = 0.16f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        BusinessEmblemIcon(
+                            businessType = builtBusiness,
+                            tint = if (selected) BurnishedGoldBright else Color(builtBusiness.colorHex),
+                            size = 10.dp,
+                        )
+                        Text(
+                            text = strings.businessShort(builtBusiness),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) IvoryCardSurface else Color(builtBusiness.colorHex),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = blockName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) IvoryCardSurface.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

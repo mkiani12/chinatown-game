@@ -9,15 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,18 +35,15 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,9 +58,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.PixelAvatarCatalog
+import com.example.ui.components.PixelAvatarMedallion
+import com.example.ui.components.ProfileAvatarPickerDialog
 import com.example.ui.components.RulesReferenceBottomSheet
 import com.example.ui.components.rememberBoardHaptics
 import com.example.ui.i18n.AppLanguage
@@ -78,11 +82,12 @@ import com.example.ui.theme.RicePaperBackground
 @Composable
 fun HomeHubScreen(
     displayName: String,
+    avatarId: Int,
     appLanguage: AppLanguage,
     soundEnabled: Boolean,
     onToggleSound: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onSaveDisplayName: (String) -> Unit,
+    onSaveProfile: (name: String, avatarId: Int) -> Unit,
     onOpenNearbyLocal: () -> Unit,
     onOpenPassAndPlay: () -> Unit,
     onOpenLiveOnline: () -> Unit,
@@ -91,16 +96,19 @@ fun HomeHubScreen(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     var showRulesSheet by remember { mutableStateOf(false) }
-    var showNameDialog by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    val avatarSpec = PixelAvatarCatalog.specFor(avatarId)
 
     Scaffold(
         containerColor = RicePaperBackground,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .background(RicePaperBackground)
+                .padding(innerPadding)
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout)),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
@@ -210,40 +218,60 @@ fun HomeHubScreen(
                     }
                 }
 
-                // Trader Profile Strip + Rules Button
+                // Trader Profile Strip (Pixel Avatar + Name) + Rules Button
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
-                        onClick = { showNameDialog = true },
-                        shape = RoundedCornerShape(14.dp),
+                        onClick = {
+                            haptics.cardTap()
+                            showProfileDialog = true
+                        },
+                        shape = RoundedCornerShape(16.dp),
                         color = ParchmentSurface,
-                        border = BorderStroke(1.dp, HairlineSepia),
+                        border = BorderStroke(1.2.dp, BurnishedGold),
                         modifier = Modifier
                             .weight(1f)
                             .testTag("edit_display_name_chip"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Column {
+                            PixelAvatarMedallion(
+                                avatarId = avatarId,
+                                ringColor = LacquerRed,
+                                size = 46.dp,
+                                isActive = true,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = strings.yourTraderName,
+                                    text = if (strings.isPersian) avatarSpec.titleFa else avatarSpec.titleEn,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = LacquerRed,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = displayName,
                                     style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = strings.tapAvatarToCustomize,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Icon(
                                 imageVector = Icons.Default.Edit,
-                                contentDescription = strings.editTraderNameTitle,
+                                contentDescription = strings.profileStudioTitle,
                                 tint = LacquerRed,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -252,10 +280,10 @@ fun HomeHubScreen(
 
                     OutlinedButton(
                         onClick = { showRulesSheet = true },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, BurnishedGold),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.2.dp, BurnishedGold),
                         modifier = Modifier
-                            .height(56.dp)
+                            .height(66.dp)
                             .testTag("open_rules_button"),
                     ) {
                         Icon(
@@ -389,36 +417,15 @@ fun HomeHubScreen(
         RulesReferenceBottomSheet(onDismiss = { showRulesSheet = false })
     }
 
-    if (showNameDialog) {
-        var draftName by remember(displayName) { mutableStateOf(displayName) }
-        AlertDialog(
-            onDismissRequest = { showNameDialog = false },
-            containerColor = IvoryCardSurface,
-            title = { Text(strings.editTraderNameTitle, style = MaterialTheme.typography.headlineMedium) },
-            text = {
-                OutlinedTextField(
-                    value = draftName,
-                    onValueChange = { draftName = it.take(24) },
-                    label = { Text(strings.displayNameLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    if (showProfileDialog) {
+        ProfileAvatarPickerDialog(
+            currentName = displayName,
+            currentAvatarId = avatarId,
+            onSave = { newName, newAvatarId ->
+                onSaveProfile(newName, newAvatarId)
+                showProfileDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onSaveDisplayName(draftName)
-                        showNameDialog = false
-                    }
-                ) {
-                    Text(strings.saveLabel, color = LacquerRed)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNameDialog = false }) {
-                    Text(strings.cancelLabel)
-                }
-            },
+            onDismiss = { showProfileDialog = false },
         )
     }
 }

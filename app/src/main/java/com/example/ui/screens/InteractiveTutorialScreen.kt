@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -89,12 +90,10 @@ import com.example.game.model.BusinessType
 import com.example.game.model.GamePhase
 import com.example.ui.components.BuildingDeedCard
 import com.example.ui.components.BusinessEmblemIcon
-import com.example.ui.components.LanguageTogglePill
 import com.example.ui.components.ShopTileToken
 import com.example.ui.components.lanternFlickerFactor
 import com.example.ui.components.rememberBoardAmbientState
 import com.example.ui.components.rememberBoardHaptics
-import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.BoardWoodFrame
 import com.example.ui.theme.BurnishedGold
@@ -115,8 +114,6 @@ private const val TOTAL_TUTORIAL_STEPS = 4
 
 @Composable
 fun InteractiveTutorialScreen(
-    appLanguage: AppLanguage,
-    onSelectLanguage: (AppLanguage) -> Unit,
     onFinishTutorial: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -163,7 +160,9 @@ fun InteractiveTutorialScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
@@ -187,28 +186,18 @@ fun InteractiveTutorialScreen(
                                 color = IvoryCardSurface,
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        TextButton(
+                            onClick = {
+                                haptics.cardTap()
+                                onFinishTutorial()
+                            },
+                            modifier = Modifier.testTag("tutorial_skip_button"),
                         ) {
-                            LanguageTogglePill(
-                                currentLanguage = appLanguage,
-                                isCurrentlyPersian = strings.isPersian,
-                                onSelectLanguage = onSelectLanguage,
+                            Text(
+                                text = strings.tutorialSkipButton,
+                                color = BurnishedGoldBright,
+                                style = MaterialTheme.typography.labelLarge,
                             )
-                            TextButton(
-                                onClick = {
-                                    haptics.cardTap()
-                                    onFinishTutorial()
-                                },
-                                modifier = Modifier.testTag("tutorial_skip_button"),
-                            ) {
-                                Text(
-                                    text = strings.tutorialSkipButton,
-                                    color = BurnishedGoldBright,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
                         }
                     }
 

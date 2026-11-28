@@ -255,6 +255,24 @@ data class AppStrings(
     val tutSummaryRule1: String,
     val tutSummaryRule2: String,
     val tutSummaryRule3: String,
+
+    // Profile Avatar Studio, Full-Screen Console & Smart Bot
+    val profileStudioTitle: String,
+    val choosePixelAvatarHint: String,
+    val pixelAvatarGalleryHeader: String,
+    val fullScreenConsoleLabel: String,
+    val defaultSplitConsoleLabel: String,
+    val botBadgeLabel: String,
+    val replaceWithBotButton: String,
+    val botTakeoverNotice: String,
+    val botSeatLabel: String,
+    val humanSeatLabel: String,
+    val tapAvatarToCustomize: String,
+    val fullScreenTradeBanner: String,
+    val noPlotsOwnedLabel: String,
+    val noShopsInHandLabel: String,
+    val stepCueWaitOthers: String,
+    val stepCueBotThinking: String,
 ) {
     fun digits(raw: Any): String {
         val str = raw.toString()
@@ -623,6 +641,22 @@ val EnglishStrings = AppStrings(
     tutSummaryRule1 = "Track the Year 1–6 lantern rail to pace your investments before the Year 6 finale.",
     tutSummaryRule2 = "Connect matching shops side-by-side in the same block to unlock gold-sealed completion bonuses.",
     tutSummaryRule3 = "Use the Parchment Trade Desk to swap cash, deeds, and shop tiles into win-win deals.",
+    profileStudioTitle = "Trader Profile & Avatar",
+    choosePixelAvatarHint = "Pick your 1965 Chinatown pixel portrait and display name.",
+    pixelAvatarGalleryHeader = "1965 Chinatown Pixel Avatars",
+    fullScreenConsoleLabel = "Full Screen",
+    defaultSplitConsoleLabel = "Split View",
+    botBadgeLabel = "SMART BOT",
+    replaceWithBotButton = "Hand Off to Bot",
+    botTakeoverNotice = "%1\$s left — Smart Bot took over!",
+    botSeatLabel = "Smart Bot",
+    humanSeatLabel = "Human",
+    tapAvatarToCustomize = "Tap portrait to pick from 30 pixel avatars",
+    fullScreenTradeBanner = "Full-Screen Card Desk · Tap plot deeds & shop tiles to build your deal",
+    noPlotsOwnedLabel = "No plots owned yet.",
+    noShopsInHandLabel = "No shop tiles in hand.",
+    stepCueWaitOthers = "Done! Waiting for other families...",
+    stepCueBotThinking = "Smart Bot is making a move...",
 )
 
 val PersianStrings = AppStrings(
@@ -854,6 +888,22 @@ val PersianStrings = AppStrings(
     tutSummaryRule1 = "ریل فانوس‌های سال ۱ تا ۶ را دنبال کنید تا سرمایه‌گذاری‌های خود را پیش از سال پایانی تنظیم کنید.",
     tutSummaryRule2 = "مغازه‌های هم‌نوع را در یک بلوک به هم متصل کنید تا مهر طلایی پاداش تکمیل را بگیرید.",
     tutSummaryRule3 = "در میز معامله پوست‌نوشته، پول نقد، زمین و کاشی را هوشمندانه مبادله کنید.",
+    profileStudioTitle = "پروفایل و آواتار تاجر",
+    choosePixelAvatarHint = "پرتره پیکسلی طنز محله چینی‌ها ۱۹۶۵ و نام خود را انتخاب کنید.",
+    pixelAvatarGalleryHeader = "آواتارهای پیکسلی محله چینی‌ها",
+    fullScreenConsoleLabel = "تمام‌صفحه",
+    defaultSplitConsoleLabel = "حالت عادی",
+    botBadgeLabel = "ربات هوشمند",
+    replaceWithBotButton = "واگذاری به ربات",
+    botTakeoverNotice = "%1\$s خارج شد — ربات هوشمند جایگزین شد!",
+    botSeatLabel = "ربات هوشمند",
+    humanSeatLabel = "بازیکن",
+    tapAvatarToCustomize = "برای انتخاب از ۳۰ آواتار پیکسلی لمس کنید",
+    fullScreenTradeBanner = "میز کارت تمام‌صفحه · روی سند زمین و کاشی مغازه بزنید",
+    noPlotsOwnedLabel = "هنوز زمینی ندارید.",
+    noShopsInHandLabel = "کاشی مغازه‌ای در دست نیست.",
+    stepCueWaitOthers = "انجام شد! در انتظار سایر خانواده‌ها...",
+    stepCueBotThinking = "ربات هوشمند در حال تصمیم‌گیری است...",
 )
 
 val LocalAppStrings = staticCompositionLocalOf { EnglishStrings }

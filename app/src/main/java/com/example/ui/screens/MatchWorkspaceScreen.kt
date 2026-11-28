@@ -1,14 +1,17 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,9 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -32,16 +33,11 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,8 +47,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,10 +55,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -81,17 +75,15 @@ import com.example.game.model.GameState
 import com.example.game.model.PlayerState
 import com.example.game.model.TradeOffer
 import com.example.game.model.TradeStatus
-import com.example.ui.components.BuildingDeedCard
+import com.example.ui.components.BotChipTag
 import com.example.ui.components.BusinessEmblemIcon
 import com.example.ui.components.ChinatownBoardCanvas
-import com.example.ui.components.LanguageTogglePill
+import com.example.ui.components.MatchConsolePane
 import com.example.ui.components.ParchmentTradeDeskModal
+import com.example.ui.components.PixelAvatarMedallion
 import com.example.ui.components.PlayerTurnDashboard
 import com.example.ui.components.RulesReferenceBottomSheet
-import com.example.ui.components.ShopTileToken
-import com.example.ui.components.TradeDeskPanel
 import com.example.ui.components.rememberBoardHaptics
-import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.BurnishedGold
 import com.example.ui.theme.BurnishedGoldBright
@@ -110,10 +102,9 @@ import com.example.ui.viewmodel.TradeDraft
 @Composable
 fun MatchWorkspaceScreen(
     uiState: SessionUiState,
-    appLanguage: AppLanguage,
     soundEnabled: Boolean,
+    canReplaceWithBot: Boolean,
     onToggleSound: () -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
     onFocusBlock: (Int?) -> Unit,
     onLotTapped: (Int) -> Unit,
     onToggleKeepLot: (Int) -> Unit,
@@ -129,6 +120,7 @@ fun MatchWorkspaceScreen(
     onAdvanceIncome: () -> Unit,
     onRevealPrivacyCurtain: () -> Unit,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
+    onReplacePlayerWithBot: (String) -> Unit,
     onClearBanner: () -> Unit,
     onRematchPassAndPlay: () -> Unit,
     onExitToHub: () -> Unit,
@@ -140,7 +132,9 @@ fun MatchWorkspaceScreen(
     val viewingPlayer = gameState.playerById(uiState.viewingPlayerId ?: "") ?: gameState.players.first()
     val phase = gameState.phaseEnum()
 
-    var selectedConsoleTab by remember { mutableIntStateOf(0) } // 0 = Action/Hand, 1 = Trade Desk, 2 = Ledger
+    var selectedConsoleTab by rememberSaveable { mutableIntStateOf(0) } // 0 = Hand, 1 = Trade Desk, 2 = Ledger
+    var isConsoleFullScreen by rememberSaveable { mutableStateOf(false) }
+    var lastSeenLedgerSize by remember(gameState.sessionId) { mutableIntStateOf(gameState.ledger.size) }
     var showTradeDeskModal by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
@@ -161,6 +155,12 @@ fun MatchWorkspaceScreen(
         }
     }
 
+    LaunchedEffect(selectedConsoleTab, gameState.ledger.size) {
+        if (selectedConsoleTab == 2) {
+            lastSeenLedgerSize = gameState.ledger.size
+        }
+    }
+
     LaunchedEffect(uiState.bannerMessage) {
         val msg = uiState.bannerMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -168,16 +168,41 @@ fun MatchWorkspaceScreen(
     }
 
     BackHandler {
-        if (uiState.focusedBlockId != null) {
-            haptics.blockZoomOut()
-            onFocusBlock(null)
-        } else {
-            showExitConfirm = true
+        when {
+            isConsoleFullScreen -> {
+                haptics.cardTap()
+                isConsoleFullScreen = false
+            }
+            uiState.focusedBlockId != null -> {
+                haptics.blockZoomOut()
+                onFocusBlock(null)
+            }
+            else -> showExitConfirm = true
         }
     }
 
+    // Live badge counts for the bottom console Tab Selector
     val incomingOfferCount = gameState.tradeOffers.count {
         it.status == TradeStatus.PENDING.name && it.toPlayerId == viewingPlayer.id
+    }
+    val totalPendingOfferCount = gameState.tradeOffers.count {
+        it.status == TradeStatus.PENDING.name &&
+            (it.toPlayerId == viewingPlayer.id || it.fromPlayerId == viewingPlayer.id)
+    }
+    val quota = ChinatownEngine.quotaFor(gameState.players.size, gameState.year)
+    val handBadgeCount = when (phase) {
+        GamePhase.DEAL_LOTS -> if (viewingPlayer.lotSelectionDone) 0 else {
+            (minOf(quota.keepLots, viewingPlayer.dealtLotIds.size) - uiState.selectedKeepLots.size).coerceAtLeast(1)
+        }
+        GamePhase.DRAW_SHOPS -> if (viewingPlayer.shopsDrawnThisYear) 0 else quota.drawShops
+        GamePhase.BUILD -> if (viewingPlayer.doneBuilding) 0 else {
+            val vacant = ChinatownEngine.ownedLotsForPlayer(gameState, viewingPlayer.id).count { it.businessType == null }
+            minOf(vacant, viewingPlayer.shopHand.size)
+        }
+        else -> 0
+    }
+    val unreadLedgerCount = if (selectedConsoleTab == 2) 0 else {
+        (gameState.ledger.size - lastSeenLedgerSize).coerceAtLeast(0)
     }
 
     Scaffold(
@@ -200,15 +225,15 @@ fun MatchWorkspaceScreen(
                 }
                 else -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Top Vintage Lacquer HUD & Player Turn Dashboard
+                        // Top Vintage Lacquer HUD & Player Turn Dashboard (no locale switcher here!)
                         MatchTopHud(
                             gameState = gameState,
                             viewingPlayer = viewingPlayer,
-                            appLanguage = appLanguage,
                             soundEnabled = soundEnabled,
+                            canReplaceWithBot = canReplaceWithBot,
                             onToggleSound = onToggleSound,
-                            onSelectLanguage = onSelectLanguage,
                             onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                            onReplacePlayerWithBot = onReplacePlayerWithBot,
                             onShowRules = {
                                 haptics.cardTap()
                                 showRules = true
@@ -219,7 +244,7 @@ fun MatchWorkspaceScreen(
                             },
                         )
 
-                        // Adaptive Workspace: Two-Pane on Tablets/Foldables (>= 720dp), Stacked on Phones
+                        // Adaptive Workspace: Full-Screen Console OR Two-Pane (Tablets) / Stacked Split (Phones)
                         BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
@@ -227,7 +252,43 @@ fun MatchWorkspaceScreen(
                                 .navigationBarsPadding()
                         ) {
                             val isWide = maxWidth >= 720.dp
-                            if (isWide) {
+                            if (isConsoleFullScreen) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    MatchConsolePane(
+                                        gameState = gameState,
+                                        viewingPlayer = viewingPlayer,
+                                        uiState = uiState,
+                                        selectedTab = selectedConsoleTab,
+                                        isFullScreen = true,
+                                        handBadgeCount = handBadgeCount,
+                                        incomingOfferCount = incomingOfferCount,
+                                        totalPendingOfferCount = totalPendingOfferCount,
+                                        unreadLedgerCount = unreadLedgerCount,
+                                        onToggleFullScreen = { isConsoleFullScreen = false },
+                                        onSelectTab = { selectedConsoleTab = it },
+                                        onToggleKeepLot = onToggleKeepLot,
+                                        onConfirmKeepLots = onConfirmKeepLots,
+                                        onDrawShops = onDrawShops,
+                                        onSelectShopToBuild = onSelectShopToBuild,
+                                        onUpdateTradeDraft = onUpdateTradeDraft,
+                                        onSendTradeOffer = onSendTradeOffer,
+                                        onRespondTradeOffer = onRespondTradeOffer,
+                                        onCounterTradeOffer = { offer ->
+                                            onCounterTradeOffer(offer)
+                                            selectedConsoleTab = 1
+                                        },
+                                        onOpenTradeDeskModal = { showTradeDeskModal = true },
+                                        onToggleDoneTrading = onToggleDoneTrading,
+                                        onToggleDoneBuilding = onToggleDoneBuilding,
+                                        onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            } else if (isWide) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -244,7 +305,7 @@ fun MatchWorkspaceScreen(
                                         onFocusBlock = onFocusBlock,
                                         onLotTapped = onLotTapped,
                                         modifier = Modifier
-                                            .weight(0.62f)
+                                            .weight(0.60f)
                                             .fillMaxHeight(),
                                     )
                                     MatchConsolePane(
@@ -252,7 +313,12 @@ fun MatchWorkspaceScreen(
                                         viewingPlayer = viewingPlayer,
                                         uiState = uiState,
                                         selectedTab = selectedConsoleTab,
+                                        isFullScreen = false,
+                                        handBadgeCount = handBadgeCount,
                                         incomingOfferCount = incomingOfferCount,
+                                        totalPendingOfferCount = totalPendingOfferCount,
+                                        unreadLedgerCount = unreadLedgerCount,
+                                        onToggleFullScreen = { isConsoleFullScreen = true },
                                         onSelectTab = { selectedConsoleTab = it },
                                         onToggleKeepLot = onToggleKeepLot,
                                         onConfirmKeepLots = onConfirmKeepLots,
@@ -271,7 +337,7 @@ fun MatchWorkspaceScreen(
                                         onToggleDoneBuilding = onToggleDoneBuilding,
                                         onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                                         modifier = Modifier
-                                            .weight(0.38f)
+                                            .weight(0.40f)
                                             .fillMaxHeight(),
                                     )
                                 }
@@ -282,25 +348,37 @@ fun MatchWorkspaceScreen(
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    ChinatownBoardCanvas(
-                                        gameState = gameState,
-                                        viewingPlayerId = viewingPlayer.id,
-                                        focusedBlockId = uiState.focusedBlockId,
-                                        selectedKeepLots = uiState.selectedKeepLots,
-                                        selectedShopToBuild = uiState.selectedShopToBuild,
-                                        inspectedLotId = uiState.inspectedLotId,
-                                        onFocusBlock = onFocusBlock,
-                                        onLotTapped = onLotTapped,
+                                    AnimatedVisibility(
+                                        visible = !isConsoleFullScreen,
+                                        enter = expandVertically() + fadeIn(),
+                                        exit = shrinkVertically() + fadeOut(),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .weight(0.54f),
-                                    )
+                                            .weight(0.52f),
+                                    ) {
+                                        ChinatownBoardCanvas(
+                                            gameState = gameState,
+                                            viewingPlayerId = viewingPlayer.id,
+                                            focusedBlockId = uiState.focusedBlockId,
+                                            selectedKeepLots = uiState.selectedKeepLots,
+                                            selectedShopToBuild = uiState.selectedShopToBuild,
+                                            inspectedLotId = uiState.inspectedLotId,
+                                            onFocusBlock = onFocusBlock,
+                                            onLotTapped = onLotTapped,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                     MatchConsolePane(
                                         gameState = gameState,
                                         viewingPlayer = viewingPlayer,
                                         uiState = uiState,
                                         selectedTab = selectedConsoleTab,
+                                        isFullScreen = false,
+                                        handBadgeCount = handBadgeCount,
                                         incomingOfferCount = incomingOfferCount,
+                                        totalPendingOfferCount = totalPendingOfferCount,
+                                        unreadLedgerCount = unreadLedgerCount,
+                                        onToggleFullScreen = { isConsoleFullScreen = true },
                                         onSelectTab = { selectedConsoleTab = it },
                                         onToggleKeepLot = onToggleKeepLot,
                                         onConfirmKeepLots = onConfirmKeepLots,
@@ -320,7 +398,7 @@ fun MatchWorkspaceScreen(
                                         onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .weight(0.46f),
+                                            .weight(0.48f),
                                     )
                                 }
                             }
@@ -341,7 +419,7 @@ fun MatchWorkspaceScreen(
                     // Pass-and-Play Privacy Hand-Off Curtain
                     uiState.privacyCurtainForPlayerId?.let { nextPlayerId ->
                         val nextPlayer = gameState.playerById(nextPlayerId)
-                        if (nextPlayer != null && phase != GamePhase.INCOME) {
+                        if (nextPlayer != null && !nextPlayer.isBot && phase != GamePhase.INCOME) {
                             PrivacyCurtainOverlay(
                                 player = nextPlayer,
                                 phase = phase,
@@ -402,11 +480,11 @@ fun MatchWorkspaceScreen(
 private fun MatchTopHud(
     gameState: GameState,
     viewingPlayer: PlayerState,
-    appLanguage: AppLanguage,
     soundEnabled: Boolean,
+    canReplaceWithBot: Boolean,
     onToggleSound: () -> Unit,
-    onSelectLanguage: (AppLanguage) -> Unit,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
+    onReplacePlayerWithBot: (String) -> Unit,
     onShowRules: () -> Unit,
     onRequestExit: () -> Unit,
 ) {
@@ -459,11 +537,6 @@ private fun MatchTopHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
-                    LanguageTogglePill(
-                        currentLanguage = appLanguage,
-                        isCurrentlyPersian = strings.isPersian,
-                        onSelectLanguage = onSelectLanguage,
-                    )
                     IconButton(onClick = onToggleSound, modifier = Modifier.testTag("match_sound_toggle_button")) {
                         Icon(
                             imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
@@ -490,462 +563,14 @@ private fun MatchTopHud(
 
             Spacer(Modifier.height(6.dp))
 
-            // Multi-Player Circular Avatar & Total Cash Turn Dashboard
+            // Multi-Player Pixel Avatar & Total Cash Turn Dashboard
             PlayerTurnDashboard(
                 gameState = gameState,
                 viewingPlayer = viewingPlayer,
                 onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                canReplaceWithBot = canReplaceWithBot,
+                onReplacePlayerWithBot = onReplacePlayerWithBot,
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MatchConsolePane(
-    gameState: GameState,
-    viewingPlayer: PlayerState,
-    uiState: SessionUiState,
-    selectedTab: Int,
-    incomingOfferCount: Int,
-    onSelectTab: (Int) -> Unit,
-    onToggleKeepLot: (Int) -> Unit,
-    onConfirmKeepLots: () -> Unit,
-    onDrawShops: () -> Unit,
-    onSelectShopToBuild: (String?) -> Unit,
-    onUpdateTradeDraft: ((TradeDraft) -> TradeDraft) -> Unit,
-    onSendTradeOffer: () -> Unit,
-    onRespondTradeOffer: (String, Boolean) -> Unit,
-    onCounterTradeOffer: (TradeOffer) -> Unit,
-    onOpenTradeDeskModal: () -> Unit,
-    onToggleDoneTrading: (Boolean) -> Unit,
-    onToggleDoneBuilding: (Boolean) -> Unit,
-    onSwitchPassAndPlayPlayer: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalAppStrings.current
-    val haptics = rememberBoardHaptics()
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = IvoryCardSurface,
-        border = BorderStroke(1.dp, HairlineSepia),
-        modifier = modifier,
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // In Pass-and-Play Trade phase, allow switching acting family cleanly
-            if (gameState.modeEnum() == GameMode.PASS_AND_PLAY && gameState.phaseEnum() == GamePhase.TRADE) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(ParchmentSurface)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(strings.actingLabel, style = MaterialTheme.typography.labelSmall)
-                    gameState.players.forEach { p ->
-                        val active = p.id == viewingPlayer.id
-                        FilterChip(
-                            selected = active,
-                            onClick = {
-                                if (!active) {
-                                    haptics.cardTap()
-                                    onSwitchPassAndPlayPlayer(p.id)
-                                }
-                            },
-                            label = { Text(p.name.take(8), style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.height(30.dp),
-                        )
-                    }
-                }
-            }
-
-            TabRow(
-                selectedTabIndex = selectedTab,
-                containerColor = ParchmentSurface,
-                contentColor = LacquerRed,
-            ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(0)
-                    },
-                    text = { Text(strings.tabHand, style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.testTag("console_tab_hand"),
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(1)
-                    },
-                    text = {
-                        BadgedBox(
-                            badge = {
-                                if (incomingOfferCount > 0) {
-                                    Badge(containerColor = LacquerRed) {
-                                        Text(strings.digits(incomingOfferCount))
-                                    }
-                                }
-                            }
-                        ) {
-                            Text(strings.tabTradeDesk, style = MaterialTheme.typography.labelLarge)
-                        }
-                    },
-                    modifier = Modifier.testTag("console_tab_trade"),
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectTab(2)
-                    },
-                    text = { Text(strings.tabLedger, style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.testTag("console_tab_ledger"),
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                when (selectedTab) {
-                    0 -> PhaseAndHandPanel(
-                        gameState = gameState,
-                        viewingPlayer = viewingPlayer,
-                        selectedKeepLots = uiState.selectedKeepLots,
-                        selectedShopToBuild = uiState.selectedShopToBuild,
-                        onToggleKeepLot = onToggleKeepLot,
-                        onConfirmKeepLots = onConfirmKeepLots,
-                        onDrawShops = onDrawShops,
-                        onSelectShopToBuild = onSelectShopToBuild,
-                        onToggleDoneBuilding = onToggleDoneBuilding,
-                    )
-                    1 -> TradeDeskPanel(
-                        gameState = gameState,
-                        viewingPlayer = viewingPlayer,
-                        tradeDraft = uiState.tradeDraft,
-                        onUpdateDraft = onUpdateTradeDraft,
-                        onSendOffer = onSendTradeOffer,
-                        onRespondOffer = onRespondTradeOffer,
-                        onCounterOffer = onCounterTradeOffer,
-                        onToggleDoneTrading = onToggleDoneTrading,
-                        onOpenTradeDeskModal = onOpenTradeDeskModal,
-                    )
-                    2 -> LedgerFeedPanel(gameState = gameState)
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PhaseAndHandPanel(
-    gameState: GameState,
-    viewingPlayer: PlayerState,
-    selectedKeepLots: Set<Int>,
-    selectedShopToBuild: String?,
-    onToggleKeepLot: (Int) -> Unit,
-    onConfirmKeepLots: () -> Unit,
-    onDrawShops: () -> Unit,
-    onSelectShopToBuild: (String?) -> Unit,
-    onToggleDoneBuilding: (Boolean) -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    val haptics = rememberBoardHaptics()
-    val phase = gameState.phaseEnum()
-    val quota = ChinatownEngine.quotaFor(gameState.players.size, gameState.year)
-
-    when (phase) {
-        GamePhase.DEAL_LOTS -> {
-            if (viewingPlayer.lotSelectionDone) {
-                StatusCard(
-                    title = strings.plotsClaimedTitle,
-                    body = strings.plotsClaimedWaiting,
-                )
-            } else {
-                val needed = minOf(quota.keepLots, viewingPlayer.dealtLotIds.size)
-                Text(
-                    text = String.format(
-                        strings.selectDealtCardsPrompt,
-                        strings.digits(needed),
-                        strings.digits(viewingPlayer.dealtLotIds.size),
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LacquerRed,
-                )
-                Text(
-                    text = strings.tapGlowingLotsHint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    viewingPlayer.dealtLotIds.forEach { lotId ->
-                        BuildingDeedCard(
-                            lotId = lotId,
-                            selected = lotId in selectedKeepLots,
-                            onClick = {
-                                haptics.cardTap()
-                                onToggleKeepLot(lotId)
-                            },
-                        )
-                    }
-                }
-                Button(
-                    onClick = {
-                        haptics.milestoneConfirm()
-                        onConfirmKeepLots()
-                    },
-                    enabled = selectedKeepLots.size == needed,
-                    colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("confirm_keep_lots_button"),
-                ) {
-                    Text(
-                        String.format(
-                            strings.claimPlotsButton,
-                            strings.digits(selectedKeepLots.size),
-                            strings.digits(needed),
-                        )
-                    )
-                }
-            }
-        }
-
-        GamePhase.DRAW_SHOPS -> {
-            if (viewingPlayer.shopsDrawnThisYear) {
-                StatusCard(
-                    title = strings.shopsDrawnTitle,
-                    body = strings.shopsDrawnWaiting,
-                )
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = BurnishedGoldContainer.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, BurnishedGold),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = String.format(strings.yearShopDrawTitle, strings.digits(gameState.year)),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = String.format(
-                                strings.drawShopsHint,
-                                strings.digits(quota.drawShops),
-                                strings.digits(gameState.shopBag.size),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Button(
-                            onClick = {
-                                haptics.drawTiles()
-                                onDrawShops()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("draw_shops_button"),
-                        ) {
-                            Icon(Icons.Default.Storefront, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(String.format(strings.drawShopsButton, strings.digits(quota.drawShops)))
-                        }
-                    }
-                }
-            }
-        }
-
-        GamePhase.BUILD -> {
-            val vacantCount = ChinatownEngine.ownedLotsForPlayer(gameState, viewingPlayer.id)
-                .count { it.businessType == null }
-            Text(
-                text = String.format(strings.buildOnVacantTitle, strings.digits(vacantCount)),
-                style = MaterialTheme.typography.titleMedium,
-                color = ImperialJade,
-            )
-            Text(
-                text = if (selectedShopToBuild != null) {
-                    val biz = BusinessType.fromNameSafe(selectedShopToBuild)
-                    val bizLabel = biz?.let { strings.businessName(it) } ?: selectedShopToBuild
-                    String.format(strings.tapGreenVacantHint, bizLabel)
-                } else {
-                    strings.tapShopThenPlotHint
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Button(
-                onClick = {
-                    haptics.milestoneConfirm()
-                    onToggleDoneBuilding(!viewingPlayer.doneBuilding)
-                },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (viewingPlayer.doneBuilding) MaterialTheme.colorScheme.outline else LacquerRed
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("done_building_button"),
-            ) {
-                val doneCount = gameState.players.count { it.doneBuilding }
-                Text(
-                    if (viewingPlayer.doneBuilding) {
-                        String.format(
-                            strings.waitingBuildResume,
-                            strings.digits(doneCount),
-                            strings.digits(gameState.players.size),
-                        )
-                    } else {
-                        String.format(strings.finishBuildingCollect, strings.digits(gameState.year))
-                    }
-                )
-            }
-        }
-
-        else -> Unit
-    }
-
-    // Player's Tactile Die-Cut Shop Tile Tray
-    HorizontalDivider(color = HairlineSepia)
-    Text(
-        text = "${strings.yourShopTilesHeader} (${strings.digits(viewingPlayer.shopHand.size)})",
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (viewingPlayer.shopHand.isEmpty()) {
-        Text(
-            text = strings.noUnplacedShops,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else {
-        val grouped = viewingPlayer.shopHand.groupingBy { it }.eachCount()
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            grouped.forEach { (typeName, count) ->
-                val biz = BusinessType.fromNameSafe(typeName) ?: return@forEach
-                val isSelected = selectedShopToBuild == typeName && phase == GamePhase.BUILD
-                ShopTileToken(
-                    businessType = biz,
-                    count = count,
-                    selected = isSelected,
-                    onClick = {
-                        if (phase == GamePhase.BUILD) {
-                            haptics.cardTap()
-                            onSelectShopToBuild(typeName)
-                        }
-                    },
-                    modifier = Modifier.testTag("hand_shop_$typeName"),
-                )
-            }
-        }
-    }
-
-    // Family Standings Snapshot
-    HorizontalDivider(color = HairlineSepia)
-    Text(
-        text = strings.familiesOnMottHeader,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    gameState.players.forEach { p ->
-        val lotCount = ChinatownEngine.ownedLotsForPlayer(gameState, p.id).size
-        val inc = ChinatownEngine.projectedIncomeForPlayer(gameState, p.id)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(clanColor(p.colorIndex))
-                )
-                Text(p.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "(${strings.digits(lotCount)} ${strings.plotsUnit})",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                text = "${strings.formatUsd(p.cash)} (+${strings.formatUsd(inc)})",
-                style = MaterialTheme.typography.labelSmall,
-                color = BurnishedGold,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LedgerFeedPanel(gameState: GameState) {
-    val strings = LocalAppStrings.current
-    if (gameState.ledger.isEmpty()) {
-        Text(strings.noLedgerEntries, style = MaterialTheme.typography.bodySmall)
-        return
-    }
-    gameState.ledger.asReversed().forEach { entry ->
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = ParchmentSurface,
-            border = BorderStroke(0.8.dp, HairlineSepia),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Text(
-                    text = if (strings.isPersian) "س${strings.digits(entry.year)}" else "Y${entry.year}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LacquerRed,
-                )
-                Text(
-                    text = strings.digits(entry.summary),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusCard(title: String, body: String) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = ImperialJade.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, ImperialJade),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = ImperialJade)
-            Text(body, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -976,15 +601,12 @@ private fun PrivacyCurtainOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(clanColor(player.colorIndex)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Default.Visibility, contentDescription = null, tint = IvoryCardSurface)
-                }
+                PixelAvatarMedallion(
+                    avatarId = player.avatarId,
+                    ringColor = clanColor(player.colorIndex),
+                    size = 72.dp,
+                    isActive = true,
+                )
                 Text(
                     text = "${strings.yearBadge(year)} · ${strings.phaseTitle(phase)}",
                     style = MaterialTheme.typography.labelSmall,
@@ -1076,10 +698,17 @@ private fun YearEndIncomeOverlay(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(clanColor(player.colorIndex)))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PixelAvatarMedallion(
+                                        avatarId = player.avatarId,
+                                        ringColor = clanColor(player.colorIndex),
+                                        size = 30.dp,
+                                        isBot = player.isBot,
+                                    )
                                     Text(player.name, style = MaterialTheme.typography.titleSmall)
+                                    if (player.isBot) BotChipTag()
                                 }
                                 Text(
                                     text = "+${strings.formatUsd(player.lastRoundIncome)}",
@@ -1169,6 +798,13 @@ private fun FinalStandingsScreen(
             modifier = Modifier.size(64.dp),
         )
         Text(strings.year6Complete, style = MaterialTheme.typography.labelLarge, color = LacquerRed)
+        PixelAvatarMedallion(
+            avatarId = ranked.first().avatarId,
+            ringColor = clanColor(ranked.first().colorIndex),
+            size = 76.dp,
+            isActive = true,
+            isBot = ranked.first().isBot,
+        )
         Text(
             text = "${ranked.first().name} ${strings.rulesChinatownSuffix}",
             style = MaterialTheme.typography.displayMedium,
@@ -1199,9 +835,20 @@ private fun FinalStandingsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("#${strings.digits(idx + 1)}", style = MaterialTheme.typography.headlineMedium, color = LacquerRed)
-                        Box(Modifier.size(14.dp).clip(CircleShape).background(clanColor(player.colorIndex)))
+                        PixelAvatarMedallion(
+                            avatarId = player.avatarId,
+                            ringColor = clanColor(player.colorIndex),
+                            size = 40.dp,
+                            isBot = player.isBot,
+                        )
                         Column {
-                            Text(player.name, style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(player.name, style = MaterialTheme.typography.titleMedium)
+                                if (player.isBot) BotChipTag()
+                            }
                             Text(
                                 text = "${strings.digits(completed)} ${strings.completedShopsUnit} · ${strings.digits(player.dealsClosed)} ${strings.dealsUnit}",
                                 style = MaterialTheme.typography.bodySmall,

@@ -94,7 +94,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         return (1..6).map { alphabet.random() }.joinToString("")
     }
 
-    suspend fun createRoom(playerName: String, colorIndex: Int = 0): Result<String> {
+    suspend fun createRoom(playerName: String, colorIndex: Int = 0, avatarId: Int = 0): Result<String> {
         val code = generateRoomCode()
         val path = "onlineRooms/$code"
         return try {
@@ -104,6 +104,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "uid" to uid,
                 "name" to cleanName,
                 "colorIndex" to colorIndex.coerceIn(0, 4),
+                "avatarId" to avatarId,
+                "isBot" to false,
                 "ready" to true,
             )
             val payload = mapOf(
@@ -129,7 +131,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun joinRoom(rawCode: String, playerName: String): Result<String> {
+    suspend fun joinRoom(rawCode: String, playerName: String, avatarId: Int = 0): Result<String> {
         val code = rawCode.trim().uppercase()
         if (!code.matches(Regex("^[A-Z0-9]{6}$"))) {
             return Result.failure(IllegalArgumentException("Enter a valid 6-character room code."))
@@ -163,12 +165,16 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     "uid" to seat.id,
                     "name" to seat.name,
                     "colorIndex" to seat.colorIndex,
+                    "avatarId" to seat.avatarId,
+                    "isBot" to seat.isBot,
                     "ready" to seat.ready,
                 )
             } + mapOf(
                 "uid" to uid,
                 "name" to cleanName,
                 "colorIndex" to nextColor,
+                "avatarId" to avatarId,
+                "isBot" to false,
                 "ready" to true,
             )
             val newMembers = room.memberUids + uid
@@ -203,6 +209,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                         "uid" to seat.id,
                         "name" to seat.name,
                         "colorIndex" to seat.colorIndex,
+                        "avatarId" to seat.avatarId,
+                        "isBot" to seat.isBot,
                         "ready" to seat.ready,
                     )
                 }
@@ -458,6 +466,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 id = uid,
                 name = m["name"] as? String ?: "Player",
                 colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
+                avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
+                isBot = m["isBot"] as? Boolean ?: false,
                 ready = m["ready"] as? Boolean ?: true,
                 host = uid == hostUid,
             )
@@ -539,6 +549,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "id" to p.id,
                 "name" to p.name,
                 "colorIndex" to p.colorIndex,
+                "avatarId" to p.avatarId,
+                "isBot" to p.isBot,
                 "cash" to p.cash,
                 "dealtLotIds" to p.dealtLotIds,
                 "lotSelectionDone" to p.lotSelectionDone,
@@ -596,6 +608,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 id = id,
                 name = m["name"] as? String ?: "Player",
                 colorIndex = (m["colorIndex"] as? Number)?.toInt() ?: 0,
+                avatarId = (m["avatarId"] as? Number)?.toInt() ?: 0,
+                isBot = m["isBot"] as? Boolean ?: false,
                 cash = (m["cash"] as? Number)?.toInt() ?: 50_000,
                 dealtLotIds = (m["dealtLotIds"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList(),
                 lotSelectionDone = m["lotSelectionDone"] as? Boolean ?: false,

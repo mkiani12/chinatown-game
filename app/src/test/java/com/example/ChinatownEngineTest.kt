@@ -130,4 +130,143 @@ class ChinatownEngineTest {
         assertEquals(2, state.year)
         assertEquals(GamePhase.DEAL_LOTS, state.phaseEnum())
     }
+
+    @Test
+    fun duplicatePlayerNamesAreMarkedSequentiallyWhileUniqueNamesStayUntouched() {
+        val rawSeats = listOf(
+            LobbySeat("p1", "Ali", 0, avatarId = 3),
+            LobbySeat("p2", "ali", 1, avatarId = 7),
+            LobbySeat("p3", "Sara", 2, avatarId = 12),
+            LobbySeat("p4", "  Ali  ", 3, avatarId = 19),
+        )
+        val deduped = ChinatownEngine.deduplicateSeatNames(rawSeats)
+        assertEquals(listOf("Ali 1", "ali 2", "Sara", "Ali 3"), deduped.map { it.name })
+
+        // Verify createNewGame applies the same deduplication and preserves avatarId
+        val game = ChinatownEngine.createNewGame("dedup_test", GameMode.PASS_AND_PLAY, rawSeats, seed = 7L)
+        assertEquals(listOf("Ali 1", "ali 2", "Sara", "Ali 3"), game.players.map { it.name })
+        assertEquals(listOf(3, 7, 12, 19), game.players.map { it.avatarId })
+    }
+
+    @Test
+    fun smartBotReplacesLeavingPlayerAndActivelyTradesAndBuilds() {
+        var state = ChinatownEngine.createNewGame("bot_test", GameMode.PASS_AND_PLAY, threeSeats, seed = 99L)
+        // Player 2 leaves — Smart Bot takes over
+        state = ChinatownEngine.replacePlayerWithBot(state, "p2")
+        assertTrue(state.playerById("p2")!!.isBot)
+
+        // Phase 1: Human p1 & p3 keep lots, Smart Bot p2 picks its own lots
+        for (pid in listOf("p1", "p3")) {
+            val keep = state.playerById(pid)!!.dealtLotIds.take(5)
+            state = ChinatownEngine.applyAction(
+                state,
+                PlayerAction("k_$pid", pid, ActionTypes.KEEP_LOTS, keptLotIds = keep)
+            ).getOrThrow()
+        }
+        val botKeepAction = com.example.game.engine.ChinatownSmartBotEngine.nextActionForBot(state, "p2")
+        assertEquals(ActionTypes.KEEP_LOTS, botKeepAction?.actionType)
+        state = ChinatownEngine.applyAction(state, botKeepAction!!).getOrThrow()
+        assertEquals(GamePhase.DRAW_SHOPS, state.phaseEnum())
+
+        // Phase 2: Humans + Bot draw shops
+        for (pid in listOf("p1", "p3")) {
+            state = ChinatownEngine.applyAction(
+                state,
+                PlayerAction("d_$pid", pid, ActionTypes.DRAW_SHOPS)
+            ).getOrThrow()
+        }
+        val botDrawAction = com.example.game.engine.ChinatownSmartBotEngine.nextActionForBot(state, "p2")
+        assertEquals(ActionTypes.DRAW_SHOPS, botDrawAction?.actionType)
+        state = ChinatownEngine.applyAction(state, botDrawAction!!).getOrThrow()
+        assertEquals(GamePhase.TRADE, state.phaseEnum())
+
+        // Phase 3a: Fair/generous offer to Smart Bot -> bot accepts
+        val botLot = ChinatownEngine.ownedLotsForPlayer(state, "p2").first().lotId
+        val generousOffer = TradeOffer(
+            offerId = "fair_offer",
+            fromPlayerId = "p1",
+            toPlayerId = "p2",
+            offeredCash = 50_000,
+            requestedLots = listOf(botLot),
+            createdYear = state.year,
+        )
+        state = ChinatownEngine.applyAction(
+            state,
+            PlayerAction("prop_fair", "p1", ActionTypes.PROPOSE_TRADE, tradeOffer = generousOffer)
+        ).getOrThrow()
+        val botFairResponse = com.example.game.engine.ChinatownSmartBotEngine.nextActionForBot(state, "p2")
+        assertEquals(ActionTypes.RESPOND_TRADE, botFairResponse?.actionType)
+        assertEquals(true, botFairResponse?.acceptTrade)
+        state = ChinatownEngine.applyAction(state, botFairResponse!!).getOrThrow()
+        assertEquals("p1", state.lot(botLot).ownerId)
+
+        // Phase 3b: Terrible offer to Smart Bot (asking for 2 lots for $0) -> bot declines or counters
+        val botRemainingLots = ChinatownEngine.ownedLotsForPlayer(state, "p2").take(2).map { it.lotId }
+        val terribleOffer = TradeOffer(
+            offerId = "bad_offer",
+            fromPlayerId = "p3",
+            toPlayerId = "p2",
+            offeredCash = 0,
+            requestedLots = botRemainingLots,
+            createdYear = state.year,
+        )
+        state = ChinatownEngine.applyAction(
+            state,
+            PlayerAction("prop_bad", "p3", ActionTypes.PROPOSE_TRADE, tradeOffer = terribleOffer)
+        ).getOrThrow()
+        val botBadResponse = com.example.game.engine.ChinatownSmartBotEngine.nextActionForBot(state, "p2")
+        assertEquals(ActionTypes.RESPOND_TRADE, botBadResponse?.actionType)
+        assertEquals(false, botBadResponse?.acceptTrade)
+        state = ChinatownEngine.applyAction(state, botBadResponse!!).getOrThrow()
+
+        // Humans finish trading -> bot wraps up trade and enters BUILD
+        for (pid in listOf("p1", "p3")) {
+            state = ChinatownEngine.applyAction(
+                state,
+                PlayerAction("dt_$pid", pid, ActionTypes.TOGGLE_DONE_TRADING, doneFlag = true)
+            ).getOrThrow()
+        }
+        var guard = 0
+        while (state.phaseEnum() == GamePhase.TRADE && guard < 10) {
+            val act = com.example.game.engine.ChinatownSmartBotEngine.nextActionForBot(state, "p2") ?: break
+            state = ChinatownEngine.applyAction(state, act).getOrThrow()
+            guard++
+        }
+        assertEquals(GamePhase.BUILD, state.phaseEnum())
+
+        // Phase 4: Smart Bot places shops until done building
+        val botBuildFirst = com.example.game.engine.ChinatownSmartBotEngine.nextActionForBot(state, "p2")
+        assertEquals(ActionTypes.PLACE_SHOP, botBuildFirst?.actionType)
+        state = ChinatownEngine.applyAction(state, botBuildFirst!!).getOrThrow()
+        assertTrue(ChinatownEngine.ownedLotsForPlayer(state, "p2").any { it.businessType != null })
+
+        // Restoring human player flips isBot back to false
+        state = ChinatownEngine.restoreHumanPlayer(state, "p2")
+        assertFalse(state.playerById("p2")!!.isBot)
+    }
+
+    @Test
+    fun pixelAvatarCatalogHas30Valid16x16SpecsWithCompletePalettes() {
+        val catalog = com.example.ui.components.PixelAvatarCatalog.all
+        assertEquals(30, catalog.size)
+        assertEquals((0..29).toList(), catalog.map { it.id })
+        catalog.forEach { spec ->
+            assertTrue("Avatar ${spec.id} English title blank", spec.titleEn.isNotBlank())
+            assertTrue("Avatar ${spec.id} Persian title blank", spec.titleFa.isNotBlank())
+            assertEquals("Avatar ${spec.id} must have 16 rows", 16, spec.rows.size)
+            spec.rows.forEachIndexed { rowIdx, row ->
+                assertEquals("Avatar ${spec.id} row $rowIdx must be 16 chars", 16, row.length)
+                row.forEach { ch ->
+                    if (ch != '.') {
+                        assertTrue(
+                            "Avatar ${spec.id} ('${spec.titleEn}') uses undefined palette key '$ch' on row $rowIdx",
+                            spec.palette.containsKey(ch),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
+
+

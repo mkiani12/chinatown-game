@@ -15,6 +15,7 @@ import com.example.data.nearby.NearbyRole
 import com.example.data.prefs.UserPreferencesStore
 import com.example.game.engine.ChinatownBoardLayout
 import com.example.game.engine.ChinatownEngine
+import com.example.game.engine.ChinatownSmartBotEngine
 import com.example.ui.i18n.AppLanguage
 import com.example.game.model.ActionTypes
 import com.example.game.model.BusinessType
@@ -30,11 +31,13 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -64,12 +67,13 @@ data class SessionUiState(
     val tutorialCompleted: Boolean? = null,
     val soundEnabled: Boolean = true,
     val localDisplayName: String = "Mott St. Trader",
+    val localAvatarId: Int = 0,
     val localPlayerId: String = "local_${UUID.randomUUID().toString().take(8)}",
     // Pass-and-play setup
     val passAndPlaySeats: List<LobbySeat> = listOf(
-        LobbySeat("p1", "Mei Lin", 0, ready = true, host = true),
-        LobbySeat("p2", "Raymond", 1, ready = true),
-        LobbySeat("p3", "David", 2, ready = true),
+        LobbySeat("p1", "Mei Lin", 0, ready = true, host = true, avatarId = 0),
+        LobbySeat("p2", "Raymond", 1, ready = true, avatarId = 7),
+        LobbySeat("p3", "David", 2, ready = true, avatarId = 15),
     ),
     // Nearby Local setup
     val nearbyRoster: List<LobbySeat> = emptyList(),
@@ -121,12 +125,23 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var roomActionsJob: Job? = null
 
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
+    private val nearbyRawSeats = mutableListOf<LobbySeat>()
     private val processedOnlineActionIds = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
             prefs.displayName.collect { savedName ->
                 _uiState.update { it.copy(localDisplayName = savedName) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.avatarId.collect { savedAvatar ->
+                _uiState.update { current ->
+                    val updatedSeats = current.passAndPlaySeats.mapIndexed { idx, seat ->
+                        if (idx == 0) seat.copy(avatarId = savedAvatar) else seat
+                    }
+                    current.copy(localAvatarId = savedAvatar, passAndPlaySeats = updatedSeats)
+                }
             }
         }
         viewModelScope.launch {
@@ -146,6 +161,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         observeNearbyPackets()
+        observeNearbyDisconnects()
+        observeAndDriveBots()
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -178,6 +195,25 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { prefs.saveDisplayName(trimmed) }
     }
 
+    fun updateProfile(name: String, avatarId: Int) {
+        val trimmed = name.trim().ifBlank { "Mott St. Trader" }.take(24)
+        val safeAvatar = avatarId.coerceIn(0, 29)
+        _uiState.update { current ->
+            val updatedSeats = current.passAndPlaySeats.mapIndexed { idx, seat ->
+                if (idx == 0) seat.copy(avatarId = safeAvatar) else seat
+            }
+            current.copy(
+                localDisplayName = trimmed,
+                localAvatarId = safeAvatar,
+                passAndPlaySeats = updatedSeats,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveDisplayName(trimmed)
+            prefs.saveAvatarId(safeAvatar)
+        }
+    }
+
     fun clearBanner() {
         _uiState.update { it.copy(bannerMessage = null) }
     }
@@ -208,18 +244,46 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun updatePassAndPlaySeatAvatar(seatId: String, avatarId: Int) {
+        val safeAvatar = avatarId.coerceIn(0, 29)
+        _uiState.update { state ->
+            state.copy(
+                passAndPlaySeats = state.passAndPlaySeats.map {
+                    if (it.id == seatId) it.copy(avatarId = safeAvatar) else it
+                }
+            )
+        }
+    }
+
+    fun togglePassAndPlaySeatBot(seatId: String) {
+        _uiState.update { state ->
+            val target = state.passAndPlaySeats.firstOrNull { it.id == seatId } ?: return@update state
+            // Always keep at least 1 human player at the table
+            val humanCount = state.passAndPlaySeats.count { !it.isBot }
+            if (!target.isBot && humanCount <= 1) return@update state
+            state.copy(
+                passAndPlaySeats = state.passAndPlaySeats.map {
+                    if (it.id == seatId) it.copy(isBot = !it.isBot) else it
+                }
+            )
+        }
+    }
+
     fun addPassAndPlaySeat() {
         _uiState.update { state ->
             if (state.passAndPlaySeats.size >= 5) return@update state
             val nextNum = state.passAndPlaySeats.size + 1
             val used = state.passAndPlaySeats.map { it.colorIndex }.toSet()
             val nextColor = (0..4).firstOrNull { it !in used } ?: (nextNum % 5)
+            val usedAvatars = state.passAndPlaySeats.map { it.avatarId }.toSet()
+            val nextAvatar = (0..29).firstOrNull { it !in usedAvatars } ?: ((nextNum * 6) % 30)
             val defaultNames = listOf("Mei Lin", "Raymond", "David", "Grace", "Victor")
             state.copy(
                 passAndPlaySeats = state.passAndPlaySeats + LobbySeat(
                     id = "p$nextNum",
                     name = defaultNames.getOrElse(nextNum - 1) { "Player $nextNum" },
                     colorIndex = nextColor,
+                    avatarId = nextAvatar,
                 )
             )
         }
@@ -241,12 +305,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             mode = GameMode.PASS_AND_PLAY,
             seats = seats,
         )
-        val firstId = state.players.first().id
+        val humanPlayers = state.players.filter { !it.isBot }
+        val firstId = (humanPlayers.firstOrNull() ?: state.players.first()).id
+        val showCurtain = humanPlayers.size > 1
         _uiState.update {
             it.copy(
                 gameState = state,
                 viewingPlayerId = firstId,
-                privacyCurtainForPlayerId = firstId,
+                privacyCurtainForPlayerId = if (showCurtain) firstId else null,
                 focusedBlockId = null,
                 selectedKeepLots = emptySet(),
                 selectedShopToBuild = null,
@@ -282,17 +348,28 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun startNearbyHost() {
         val name = _uiState.value.localDisplayName.ifBlank { "Host" }
         val localId = _uiState.value.localPlayerId
+        val avatarId = _uiState.value.localAvatarId
         nearbyEndpointToPlayerId.clear()
-        val hostSeat = LobbySeat(id = localId, name = name, colorIndex = 0, ready = true, host = true)
+        val hostSeat = LobbySeat(
+            id = localId,
+            name = name,
+            colorIndex = 0,
+            ready = true,
+            host = true,
+            avatarId = avatarId,
+        )
+        nearbyRawSeats.clear()
+        nearbyRawSeats.add(hostSeat)
         _uiState.update { it.copy(nearbyRoster = listOf(hostSeat), gameState = null) }
-        nearbyManager.startHosting(name, localId)
+        nearbyManager.startHosting(name, localId, avatarId)
     }
 
     fun startNearbyScan() {
         val name = _uiState.value.localDisplayName.ifBlank { "Player" }
         val localId = _uiState.value.localPlayerId
+        val avatarId = _uiState.value.localAvatarId
         _uiState.update { it.copy(nearbyRoster = emptyList(), gameState = null) }
-        nearbyManager.startScanning(name, localId)
+        nearbyManager.startScanning(name, localId, avatarId)
     }
 
     fun connectToNearbyTable(endpointId: String, tableName: String) {
@@ -302,12 +379,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
     fun stopNearbySession() {
         nearbyManager.stopAll()
         nearbyEndpointToPlayerId.clear()
+        nearbyRawSeats.clear()
         _uiState.update { it.copy(nearbyRoster = emptyList()) }
     }
 
     fun startNearbyMatchAsHost() {
         if (nearbyManager.state.value.role != NearbyRole.HOST) return
-        val roster = _uiState.value.nearbyRoster
+        val roster = if (nearbyRawSeats.isNotEmpty()) nearbyRawSeats.toList() else _uiState.value.nearbyRoster
         if (roster.size !in 3..5) {
             postBanner("Need 3 to 5 connected players at the table to start.")
             return
@@ -339,21 +417,38 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             val pid = packet.senderPlayerId ?: endpointId
                             val pname = packet.senderName?.ifBlank { "Guest" } ?: "Guest"
                             nearbyEndpointToPlayerId[endpointId] = pid
-                            val currentRoster = _uiState.value.nearbyRoster.filterNot { it.id == pid }
-                            if (currentRoster.size < 5) {
-                                val usedColors = currentRoster.map { it.colorIndex }.toSet()
-                                val nextColor = (0..4).firstOrNull { it !in usedColors } ?: (currentRoster.size % 5)
-                                val updatedRoster = currentRoster + LobbySeat(
-                                    id = pid,
+                            val existingIndex = nearbyRawSeats.indexOfFirst { it.id == pid }
+                            if (existingIndex >= 0) {
+                                val existing = nearbyRawSeats[existingIndex]
+                                nearbyRawSeats[existingIndex] = existing.copy(
                                     name = pname,
-                                    colorIndex = nextColor,
-                                    ready = true,
-                                    host = false,
+                                    avatarId = packet.senderAvatarId ?: existing.avatarId,
                                 )
-                                _uiState.update { it.copy(nearbyRoster = updatedRoster) }
-                                nearbyManager.broadcastRoster(updatedRoster)
-                                // If match already running (reconnecting guest), re-sync latest state
-                                _uiState.value.gameState?.let { active ->
+                            } else if (nearbyRawSeats.size < 5) {
+                                val usedColors = nearbyRawSeats.map { it.colorIndex }.toSet()
+                                val nextColor = (0..4).firstOrNull { it !in usedColors } ?: (nearbyRawSeats.size % 5)
+                                val guestAvatar = packet.senderAvatarId ?: ((nearbyRawSeats.size * 5) % 30)
+                                nearbyRawSeats.add(
+                                    LobbySeat(
+                                        id = pid,
+                                        name = pname,
+                                        colorIndex = nextColor,
+                                        ready = true,
+                                        host = false,
+                                        avatarId = guestAvatar,
+                                    )
+                                )
+                            }
+                            val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
+                            _uiState.update { it.copy(nearbyRoster = dedupRoster) }
+                            nearbyManager.broadcastRoster(dedupRoster)
+                            // If match already running (reconnecting guest), restore human control & re-sync state
+                            _uiState.value.gameState?.let { active ->
+                                val restored = ChinatownEngine.restoreHumanPlayer(active, pid)
+                                if (restored.revision != active.revision) {
+                                    _uiState.update { it.copy(gameState = restored) }
+                                    nearbyManager.broadcastGameState(restored)
+                                } else {
                                     nearbyManager.broadcastGameState(active)
                                 }
                             }
@@ -393,6 +488,181 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
             }
+        }
+    }
+
+    private fun observeNearbyDisconnects() {
+        viewModelScope.launch {
+            nearbyManager.disconnectedEndpoints.collect { endpointId ->
+                if (nearbyManager.state.value.role != NearbyRole.HOST) return@collect
+                val pid = nearbyEndpointToPlayerId.remove(endpointId) ?: return@collect
+                val active = _uiState.value.gameState
+                if (active != null && active.phaseEnum() != GamePhase.GAME_OVER) {
+                    val replaced = ChinatownEngine.replacePlayerWithBot(active, pid)
+                    if (replaced.revision != active.revision) {
+                        val pName = active.playerById(pid)?.name ?: "Player"
+                        _uiState.update { it.copy(gameState = replaced) }
+                        nearbyManager.broadcastGameState(replaced)
+                        postBanner("$pName left — Smart Bot took over!")
+                    }
+                } else {
+                    // Still in lobby: remove disconnected guest from waiting roster
+                    nearbyRawSeats.removeAll { it.id == pid }
+                    val dedupRoster = ChinatownEngine.deduplicateSeatNames(nearbyRawSeats)
+                    _uiState.update { it.copy(nearbyRoster = dedupRoster) }
+                    nearbyManager.broadcastRoster(dedupRoster)
+                }
+            }
+        }
+    }
+
+    /**
+     * Replaces a player who leaves mid-match with an active-trading Smart Bot.
+     * Callable in Pass-and-Play (for any seat when >=2 humans remain) or by Host in Nearby/Online.
+     */
+    fun replacePlayerWithBot(playerId: String) {
+        val current = _uiState.value.gameState ?: return
+        if (current.phaseEnum() == GamePhase.GAME_OVER) return
+        val target = current.playerById(playerId) ?: return
+        if (target.isBot) return
+
+        val updated = ChinatownEngine.replacePlayerWithBot(current, playerId)
+        if (updated.revision == current.revision) return
+
+        when (current.modeEnum()) {
+            GameMode.PASS_AND_PLAY -> {
+                val humansLeft = updated.players.filter { !it.isBot }
+                val nextViewing = if (_uiState.value.viewingPlayerId == playerId) {
+                    resolveNextPassAndPlayPlayer(current, updated, null)
+                } else {
+                    _uiState.value.viewingPlayerId ?: humansLeft.firstOrNull()?.id ?: updated.players.first().id
+                }
+                _uiState.update {
+                    it.copy(
+                        gameState = updated,
+                        viewingPlayerId = nextViewing,
+                        privacyCurtainForPlayerId = if (humansLeft.size > 1 && nextViewing != it.viewingPlayerId) nextViewing else null,
+                        bannerMessage = "${target.name} handed off to Smart Bot.",
+                    )
+                }
+            }
+            GameMode.NEARBY_LOCAL -> {
+                if (nearbyManager.state.value.role == NearbyRole.HOST) {
+                    _uiState.update {
+                        it.copy(
+                            gameState = updated,
+                            bannerMessage = "${target.name} replaced by Smart Bot.",
+                        )
+                    }
+                    nearbyManager.broadcastGameState(updated)
+                }
+            }
+            GameMode.ONLINE -> {
+                val repo = getFirestoreRepo() ?: return
+                val room = _uiState.value.activeOnlineRoom ?: return
+                val uid = currentOnlineUser()?.uid ?: return
+                if (room.hostUid == uid) {
+                    _uiState.update {
+                        it.copy(
+                            gameState = updated,
+                            bannerMessage = "${target.name} replaced by Smart Bot.",
+                        )
+                    }
+                    viewModelScope.launch {
+                        repo.publishHostGameState(room.roomCode, updated)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Authoritative Smart Bot loop: watches gameState revisions and executes natural-paced
+     * decisions (lot selection, shop draw, active trading, building) for any seat with isBot = true.
+     */
+    private fun observeAndDriveBots() {
+        viewModelScope.launch {
+            _uiState
+                .map { state ->
+                    val gs = state.gameState
+                    Triple(gs?.sessionId, gs?.revision, gs?.phase)
+                }
+                .distinctUntilChanged()
+                .collect {
+                    val snapshot = _uiState.value.gameState ?: return@collect
+                    if (snapshot.phaseEnum() == GamePhase.GAME_OVER) return@collect
+                    if (snapshot.players.none { it.isBot }) return@collect
+
+                    val isAuthoritative = when (snapshot.modeEnum()) {
+                        GameMode.PASS_AND_PLAY -> true
+                        GameMode.NEARBY_LOCAL -> nearbyManager.state.value.role == NearbyRole.HOST
+                        GameMode.ONLINE -> {
+                            val uid = currentOnlineUser()?.uid
+                            val room = _uiState.value.activeOnlineRoom
+                            uid != null && room != null && room.hostUid == uid
+                        }
+                    }
+                    if (!isAuthoritative) return@collect
+
+                    // Small human-readable cadence so players see bots acting naturally
+                    delay(650L)
+
+                    val latest = _uiState.value.gameState ?: return@collect
+                    if (latest.sessionId != snapshot.sessionId || latest.revision != snapshot.revision) {
+                        return@collect
+                    }
+                    if (latest.phaseEnum() == GamePhase.GAME_OVER) return@collect
+
+                    // Pick the first bot that has an actionable move right now
+                    var chosenAction: PlayerAction? = null
+                    for (bot in latest.players.filter { it.isBot }) {
+                        val action = ChinatownSmartBotEngine.nextActionForBot(latest, bot.id)
+                        if (action != null) {
+                            chosenAction = action
+                            break
+                        }
+                    }
+                    val actionToApply = chosenAction ?: return@collect
+
+                    ChinatownEngine.applyAction(latest, actionToApply).onSuccess { updated ->
+                        val viewerId = _uiState.value.viewingPlayerId
+                        if (actionToApply.actionType == ActionTypes.PROPOSE_TRADE &&
+                            actionToApply.tradeOffer?.toPlayerId == viewerId
+                        ) {
+                            soundManager.play(BoardSfx.TRADE_PROPOSE)
+                        } else if (actionToApply.actionType == ActionTypes.RESPOND_TRADE && actionToApply.acceptTrade) {
+                            soundManager.play(BoardSfx.TRADE_ACCEPTED)
+                        }
+
+                        when (updated.modeEnum()) {
+                            GameMode.PASS_AND_PLAY -> {
+                                val nextViewing = resolveNextPassAndPlayPlayer(latest, updated, _uiState.value.viewingPlayerId)
+                                val humanCount = updated.players.count { !it.isBot }
+                                val needCurtain = humanCount > 1 &&
+                                    nextViewing != _uiState.value.viewingPlayerId &&
+                                    updated.phaseEnum() !in setOf(GamePhase.INCOME, GamePhase.GAME_OVER)
+                                _uiState.update {
+                                    it.copy(
+                                        gameState = updated,
+                                        viewingPlayerId = nextViewing,
+                                        privacyCurtainForPlayerId = if (needCurtain) nextViewing else it.privacyCurtainForPlayerId,
+                                    )
+                                }
+                            }
+                            GameMode.NEARBY_LOCAL -> {
+                                _uiState.update { it.copy(gameState = updated) }
+                                nearbyManager.broadcastGameState(updated)
+                            }
+                            GameMode.ONLINE -> {
+                                _uiState.update { it.copy(gameState = updated) }
+                                val roomCode = _uiState.value.activeOnlineRoom?.roomCode
+                                if (roomCode != null) {
+                                    getFirestoreRepo()?.publishHostGameState(roomCode, updated)
+                                }
+                            }
+                        }
+                    }
+                }
         }
     }
 
@@ -483,9 +753,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val playerName = _uiState.value.localDisplayName.ifBlank { currentUser.displayName ?: "Host" }
+        val avatarId = _uiState.value.localAvatarId
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
-            repo.createRoom(playerName)
+            repo.createRoom(playerName, avatarId = avatarId)
                 .onSuccess { code ->
                     _uiState.update { it.copy(isOnlineBusy = false) }
                     openOnlineRoom(code)
@@ -510,9 +781,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val playerName = _uiState.value.localDisplayName.ifBlank { currentUser.displayName ?: "Player" }
+        val avatarId = _uiState.value.localAvatarId
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
-            repo.joinRoom(roomCode, playerName)
+            repo.joinRoom(roomCode, playerName, avatarId = avatarId)
                 .onSuccess { code ->
                     _uiState.update { it.copy(isOnlineBusy = false) }
                     openOnlineRoom(code)
@@ -892,7 +1164,9 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 ChinatownEngine.applyAction(current, action)
                     .onSuccess { updated ->
                         val nextViewingId = resolveNextPassAndPlayPlayer(current, updated, _uiState.value.viewingPlayerId)
-                        val needCurtain = nextViewingId != _uiState.value.viewingPlayerId &&
+                        val humanCount = updated.players.count { !it.isBot }
+                        val needCurtain = humanCount > 1 &&
+                            nextViewingId != _uiState.value.viewingPlayerId &&
                             updated.phaseEnum() !in setOf(GamePhase.INCOME, GamePhase.GAME_OVER)
                         _uiState.update {
                             it.copy(
@@ -985,30 +1259,35 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         currentViewingId: String?,
     ): String {
         val phase = updated.phaseEnum()
+        val humans = updated.players.filter { !it.isBot }
+        val fallbackId = (humans.firstOrNull() ?: updated.players.first()).id
         return when (phase) {
-            GamePhase.DEAL_LOTS -> updated.players.firstOrNull { !it.lotSelectionDone }?.id
-                ?: updated.players.first().id
-            GamePhase.DRAW_SHOPS -> updated.players.firstOrNull { !it.shopsDrawnThisYear }?.id
-                ?: updated.players.first().id
+            GamePhase.DEAL_LOTS -> humans.firstOrNull { !it.lotSelectionDone }?.id
+                ?: fallbackId
+            GamePhase.DRAW_SHOPS -> humans.firstOrNull { !it.shopsDrawnThisYear }?.id
+                ?: fallbackId
             GamePhase.TRADE -> {
                 if (previous.phaseEnum() != GamePhase.TRADE) {
-                    updated.players.first().id
+                    fallbackId
                 } else {
-                    val cur = updated.playerById(currentViewingId ?: "")
+                    val cur = humans.firstOrNull { it.id == currentViewingId }
                     if (cur != null && !cur.doneTrading) cur.id
-                    else updated.players.firstOrNull { !it.doneTrading }?.id ?: updated.players.first().id
+                    else humans.firstOrNull { !it.doneTrading }?.id ?: fallbackId
                 }
             }
             GamePhase.BUILD -> {
                 if (previous.phaseEnum() != GamePhase.BUILD) {
-                    updated.players.first().id
+                    fallbackId
                 } else {
-                    val cur = updated.playerById(currentViewingId ?: "")
+                    val cur = humans.firstOrNull { it.id == currentViewingId }
                     if (cur != null && !cur.doneBuilding) cur.id
-                    else updated.players.firstOrNull { !it.doneBuilding }?.id ?: updated.players.first().id
+                    else humans.firstOrNull { !it.doneBuilding }?.id ?: fallbackId
                 }
             }
-            GamePhase.INCOME, GamePhase.GAME_OVER -> currentViewingId ?: updated.players.first().id
+            GamePhase.INCOME, GamePhase.GAME_OVER -> {
+                val cur = humans.firstOrNull { it.id == currentViewingId }
+                cur?.id ?: fallbackId
+            }
         }
     }
 

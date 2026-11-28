@@ -3,6 +3,7 @@ package com.example.data.prefs
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.i18n.AppLanguage
@@ -15,6 +16,7 @@ class UserPreferencesStore(private val context: Context) {
 
     companion object {
         private val KEY_DISPLAY_NAME = stringPreferencesKey("display_name")
+        private val KEY_AVATAR_ID = intPreferencesKey("avatar_id")
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
         private val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -22,6 +24,10 @@ class UserPreferencesStore(private val context: Context) {
 
     val displayName: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_DISPLAY_NAME] ?: "Mott St. Trader"
+    }
+
+    val avatarId: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[KEY_AVATAR_ID] ?: 0).coerceIn(0, 29)
     }
 
     val appLanguage: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
@@ -42,6 +48,12 @@ class UserPreferencesStore(private val context: Context) {
             context.dataStore.edit { prefs ->
                 prefs[KEY_DISPLAY_NAME] = clean
             }
+        }
+    }
+
+    suspend fun saveAvatarId(avatarId: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AVATAR_ID] = avatarId.coerceIn(0, 29)
         }
     }
 

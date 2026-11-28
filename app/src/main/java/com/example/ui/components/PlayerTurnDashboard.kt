@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TrendingUp
@@ -98,6 +99,8 @@ fun PlayerTurnDashboard(
     gameState: GameState,
     viewingPlayer: PlayerState,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
+    canReplaceWithBot: Boolean = false,
+    onReplacePlayerWithBot: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -191,11 +194,20 @@ fun PlayerTurnDashboard(
                 val projected = remember(gameState.boardLots, player.id) {
                     ChinatownEngine.projectedIncomeForPlayer(gameState, player.id)
                 }
+                val canHandOffThisPlayer = canReplaceWithBot &&
+                    !player.isBot &&
+                    gameState.players.count { !it.isBot } > 1
                 PlayerQuickInspectStrip(
                     player = player,
                     lotCount = lotCount,
                     projectedIncome = projected,
                     isActiveTurn = player.id == activeTurnPlayerId,
+                    canHandOffToBot = canHandOffThisPlayer,
+                    onHandOffToBot = {
+                        haptics.milestoneConfirm()
+                        onReplacePlayerWithBot(player.id)
+                        inspectedPlayerId = null
+                    },
                     onDismiss = {
                         haptics.cardTap()
                         inspectedPlayerId = null
@@ -286,12 +298,13 @@ private fun PlayerDashboardSeatCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Circular Clan Medallion Avatar with Active Turn Halo & Done Check
+            // Circular Pixel-Art Avatar with Active Turn Halo, Bot Tag & Done Check
             CircularPlayerAvatar(
-                name = player.name,
+                avatarId = player.avatarId,
                 clanColor = baseClanColor,
                 size = if (isActiveTurn) 38.dp else 34.dp,
                 isActiveTurn = isActiveTurn,
+                isBot = player.isBot,
                 isPhaseDone = isPhaseDone,
             )
 
@@ -405,13 +418,13 @@ private fun PlayerDashboardSeatCard(
 
 @Composable
 private fun CircularPlayerAvatar(
-    name: String,
+    avatarId: Int,
     clanColor: Color,
     size: Dp,
     isActiveTurn: Boolean,
+    isBot: Boolean,
     isPhaseDone: Boolean,
 ) {
-    val initials = remember(name) { extractMonogram(name) }
     val pulseTransition = rememberInfiniteTransition(label = "activeAvatarPulse")
     val haloAlpha by pulseTransition.animateFloat(
         initialValue = 0.35f,
@@ -429,19 +442,15 @@ private fun CircularPlayerAvatar(
         modifier = Modifier.size(outerSize),
         contentAlignment = Alignment.Center,
     ) {
-        // Painted medallion + active turn pulsing golden halo
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val coinRadius = (size.toPx() / 2f)
-
-            if (isActiveTurn) {
-                // Soft golden outer aura
+        if (isActiveTurn) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(this.size.width / 2f, this.size.height / 2f)
+                val coinRadius = (size.toPx() / 2f)
                 drawCircle(
-                    color = BurnishedGoldBright.copy(alpha = haloAlpha * 0.34f),
+                    color = BurnishedGoldBright.copy(alpha = haloAlpha * 0.38f),
                     radius = coinRadius + 3.dp.toPx(),
                     center = center,
                 )
-                // Crisp illuminated turn ring
                 drawCircle(
                     color = BurnishedGoldBright.copy(alpha = haloAlpha),
                     radius = coinRadius + 1.8.dp.toPx(),
@@ -449,53 +458,17 @@ private fun CircularPlayerAvatar(
                     style = Stroke(width = 2.dp.toPx()),
                 )
             }
-
-            // 3D Lacquered wooden clan disc fill
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        clanColor.copy(alpha = 0.95f),
-                        Color(
-                            red = (clanColor.red * 0.72f).coerceIn(0f, 1f),
-                            green = (clanColor.green * 0.72f).coerceIn(0f, 1f),
-                            blue = (clanColor.blue * 0.72f).coerceIn(0f, 1f),
-                            alpha = 1f,
-                        ),
-                    ),
-                    center = Offset(center.x - coinRadius * 0.25f, center.y - coinRadius * 0.28f),
-                    radius = coinRadius * 1.4f,
-                ),
-                radius = coinRadius,
-                center = center,
-            )
-
-            // Subtle upper specular highlight arc
-            drawCircle(
-                color = Color.White.copy(alpha = 0.16f),
-                radius = coinRadius * 0.52f,
-                center = Offset(center.x - coinRadius * 0.22f, center.y - coinRadius * 0.24f),
-            )
-
-            // Fine gold inner coin rim
-            drawCircle(
-                color = if (isActiveTurn) BurnishedGoldBright else Color(0xFFD6B980).copy(alpha = 0.55f),
-                radius = coinRadius - 1.dp.toPx(),
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-            )
         }
 
-        Text(
-            text = initials,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = if (isActiveTurn) 13.sp else 11.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-            ),
-            color = IvoryCardSurface,
-            maxLines = 1,
+        PixelAvatarMedallion(
+            avatarId = avatarId,
+            ringColor = clanColor,
+            size = size,
+            isActive = isActiveTurn,
+            isBot = isBot,
+            isPhaseDone = isPhaseDone,
         )
 
-        // Active turn top-end golden star pip
         if (isActiveTurn) {
             Box(
                 modifier = Modifier
@@ -513,25 +486,6 @@ private fun CircularPlayerAvatar(
                 )
             }
         }
-
-        // Phase completion jade check badge
-        if (isPhaseDone) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(15.dp)
-                    .clip(CircleShape)
-                    .background(ImperialJade),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = IvoryCardSurface,
-                    modifier = Modifier.size(10.dp),
-                )
-            }
-        }
     }
 }
 
@@ -541,6 +495,8 @@ private fun PlayerQuickInspectStrip(
     lotCount: Int,
     projectedIncome: Int,
     isActiveTurn: Boolean,
+    canHandOffToBot: Boolean,
+    onHandOffToBot: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -564,11 +520,11 @@ private fun PlayerQuickInspectStrip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(clanColor(player.colorIndex)),
+                PixelAvatarMedallion(
+                    avatarId = player.avatarId,
+                    ringColor = clanColor(player.colorIndex),
+                    size = 34.dp,
+                    isBot = player.isBot,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
@@ -583,7 +539,9 @@ private fun PlayerQuickInspectStrip(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (isActiveTurn) {
+                        if (player.isBot) {
+                            BotChipTag()
+                        } else if (isActiveTurn) {
                             Text(
                                 text = "• ${strings.activeTurnBadge}",
                                 style = MaterialTheme.typography.labelSmall,
@@ -610,6 +568,35 @@ private fun PlayerQuickInspectStrip(
                             icon = Icons.Default.Storefront,
                             text = "${strings.digits(player.shopHand.size)} ${strings.shopTilesUnit}",
                             tint = BurnishedGoldBright,
+                        )
+                    }
+                }
+            }
+            if (canHandOffToBot) {
+                Surface(
+                    onClick = onHandOffToBot,
+                    shape = RoundedCornerShape(8.dp),
+                    color = LacquerRed,
+                    border = BorderStroke(1.dp, BurnishedGoldBright),
+                    modifier = Modifier.testTag("replace_bot_${player.id}"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SmartToy,
+                            contentDescription = strings.replaceWithBotButton,
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = strings.replaceWithBotButton,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = IvoryCardSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
                         )
                     }
                 }

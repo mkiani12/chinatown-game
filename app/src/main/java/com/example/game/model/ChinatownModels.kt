@@ -84,6 +84,8 @@ data class PlayerState(
     val doneBuilding: Boolean = false,
     val lastRoundIncome: Int = 0,
     val dealsClosed: Int = 0,
+    val avatarId: Int = 0,
+    val isBot: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -153,6 +155,8 @@ data class LobbySeat(
     val colorIndex: Int,
     val ready: Boolean = true,
     val host: Boolean = false,
+    val avatarId: Int = 0,
+    val isBot: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)

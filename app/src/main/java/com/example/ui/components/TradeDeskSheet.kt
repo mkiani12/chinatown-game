@@ -75,6 +75,7 @@ fun TradeDeskPanel(
     onCounterOffer: (TradeOffer) -> Unit,
     onToggleDoneTrading: (Boolean) -> Unit,
     onOpenTradeDeskModal: () -> Unit,
+    isFullScreen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -286,7 +287,27 @@ fun TradeDeskPanel(
                     )
                 }
 
-                // Partner Selector
+                // Full-screen card deck indicator banner
+                if (isFullScreen) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BurnishedGoldContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, BurnishedGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("fullscreen_trade_cards_banner"),
+                    ) {
+                        Text(
+                            text = strings.fullScreenTradeBanner,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LacquerRed,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+
+                // Partner Selector with Pixel Avatars
                 Text(strings.tradingPartnerLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -302,16 +323,21 @@ fun TradeDeskPanel(
                                     TradeDraft(partnerId = partner.id)
                                 }
                             },
+                            leadingIcon = {
+                                PixelAvatarMedallion(
+                                    avatarId = partner.avatarId,
+                                    ringColor = clanColor(partner.colorIndex),
+                                    size = 24.dp,
+                                    isBot = partner.isBot,
+                                )
+                            },
                             label = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(clanColor(partner.colorIndex))
-                                    )
-                                    Spacer(Modifier.width(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
                                     Text(partner.name)
+                                    if (partner.isBot) BotChipTag()
                                 }
                             },
                             modifier = Modifier.testTag("trade_partner_${partner.id}"),
@@ -329,19 +355,62 @@ fun TradeDeskPanel(
                     HorizontalDivider(color = HairlineSepia)
 
                     // YOU GIVE SECTION
-                    Text(
-                        text = "${strings.youGiveHeader} (${viewingPlayer.name})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LacquerRed,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PixelAvatarMedallion(
+                            avatarId = viewingPlayer.avatarId,
+                            ringColor = clanColor(viewingPlayer.colorIndex),
+                            size = 24.dp,
+                            isBot = viewingPlayer.isBot,
+                        )
+                        Text(
+                            text = "${strings.youGiveHeader} (${viewingPlayer.name})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LacquerRed,
+                        )
+                    }
                     CashSliderRow(
                         label = strings.cashLabel,
                         amount = tradeDraft.offeredCash,
                         maxAmount = viewingPlayer.cash,
                         onChange = { amt -> onUpdateDraft { it.copy(offeredCash = amt) } },
                     )
-                    if (myLots.isNotEmpty()) {
-                        Text(strings.yourPlotsLabel, style = MaterialTheme.typography.labelSmall)
+
+                    Text(strings.yourPlotsLabel, style = MaterialTheme.typography.labelSmall)
+                    if (myLots.isEmpty()) {
+                        Text(
+                            text = strings.noPlotsOwnedLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (isFullScreen) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("fullscreen_give_plot_cards"),
+                        ) {
+                            myLots.forEach { lot ->
+                                val biz = BusinessType.fromNameSafe(lot.businessType)
+                                val checked = lot.lotId in tradeDraft.offeredLots
+                                BuildingDeedCard(
+                                    lotId = lot.lotId,
+                                    selected = checked,
+                                    builtBusiness = biz,
+                                    selectedColor = LacquerRed,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onUpdateDraft { d ->
+                                            val next = if (checked) d.offeredLots - lot.lotId else d.offeredLots + lot.lotId
+                                            d.copy(offeredLots = next)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("trade_give_deed_${lot.lotId}"),
+                                )
+                            }
+                        }
+                    } else {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -377,8 +446,22 @@ fun TradeDeskPanel(
                             }
                         }
                     }
-                    if (viewingPlayer.shopHand.isNotEmpty()) {
-                        Text(strings.yourShopTilesLabel, style = MaterialTheme.typography.labelSmall)
+
+                    Text(strings.yourShopTilesLabel, style = MaterialTheme.typography.labelSmall)
+                    if (viewingPlayer.shopHand.isEmpty()) {
+                        Text(
+                            text = strings.noShopsInHandLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (isFullScreen) {
+                        FullShopCardSelector(
+                            availableHand = viewingPlayer.shopHand,
+                            selectedShops = tradeDraft.offeredShops,
+                            testTagPrefix = "trade_give_shop",
+                            onToggle = { updatedList -> onUpdateDraft { it.copy(offeredShops = updatedList) } },
+                        )
+                    } else {
                         ShopSelectionChips(
                             availableHand = viewingPlayer.shopHand,
                             selectedShops = tradeDraft.offeredShops,
@@ -389,19 +472,62 @@ fun TradeDeskPanel(
                     HorizontalDivider(color = HairlineSepia)
 
                     // YOU RECEIVE SECTION
-                    Text(
-                        text = "${strings.youReceiveHeader} (${selectedPartner.name})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ImperialJade,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PixelAvatarMedallion(
+                            avatarId = selectedPartner.avatarId,
+                            ringColor = clanColor(selectedPartner.colorIndex),
+                            size = 24.dp,
+                            isBot = selectedPartner.isBot,
+                        )
+                        Text(
+                            text = "${strings.youReceiveHeader} (${selectedPartner.name})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ImperialJade,
+                        )
+                    }
                     CashSliderRow(
                         label = strings.cashLabel,
                         amount = tradeDraft.requestedCash,
                         maxAmount = selectedPartner.cash,
                         onChange = { amt -> onUpdateDraft { it.copy(requestedCash = amt) } },
                     )
-                    if (partnerLots.isNotEmpty()) {
-                        Text("${selectedPartner.name}${strings.partnerPlotsSuffix}", style = MaterialTheme.typography.labelSmall)
+
+                    Text("${selectedPartner.name}${strings.partnerPlotsSuffix}", style = MaterialTheme.typography.labelSmall)
+                    if (partnerLots.isEmpty()) {
+                        Text(
+                            text = strings.noPlotsOwnedLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (isFullScreen) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("fullscreen_receive_plot_cards"),
+                        ) {
+                            partnerLots.forEach { lot ->
+                                val biz = BusinessType.fromNameSafe(lot.businessType)
+                                val checked = lot.lotId in tradeDraft.requestedLots
+                                BuildingDeedCard(
+                                    lotId = lot.lotId,
+                                    selected = checked,
+                                    builtBusiness = biz,
+                                    selectedColor = ImperialJade,
+                                    onClick = {
+                                        haptics.cardTap()
+                                        onUpdateDraft { d ->
+                                            val next = if (checked) d.requestedLots - lot.lotId else d.requestedLots + lot.lotId
+                                            d.copy(requestedLots = next)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("trade_receive_deed_${lot.lotId}"),
+                                )
+                            }
+                        }
+                    } else {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -437,8 +563,22 @@ fun TradeDeskPanel(
                             }
                         }
                     }
-                    if (selectedPartner.shopHand.isNotEmpty()) {
-                        Text("${selectedPartner.name}${strings.partnerShopsSuffix}", style = MaterialTheme.typography.labelSmall)
+
+                    Text("${selectedPartner.name}${strings.partnerShopsSuffix}", style = MaterialTheme.typography.labelSmall)
+                    if (selectedPartner.shopHand.isEmpty()) {
+                        Text(
+                            text = strings.noShopsInHandLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (isFullScreen) {
+                        FullShopCardSelector(
+                            availableHand = selectedPartner.shopHand,
+                            selectedShops = tradeDraft.requestedShops,
+                            testTagPrefix = "trade_receive_shop",
+                            onToggle = { updatedList -> onUpdateDraft { it.copy(requestedShops = updatedList) } },
+                        )
+                    } else {
                         ShopSelectionChips(
                             availableHand = selectedPartner.shopHand,
                             selectedShops = tradeDraft.requestedShops,
@@ -454,6 +594,7 @@ fun TradeDeskPanel(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(48.dp)
                             .testTag("send_trade_offer_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                     ) {
@@ -570,6 +711,53 @@ private fun ShopSelectionChips(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FullShopCardSelector(
+    availableHand: List<String>,
+    selectedShops: List<String>,
+    testTagPrefix: String,
+    onToggle: (List<String>) -> Unit,
+) {
+    val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
+    val counts = availableHand.groupingBy { it }.eachCount()
+    val selectedCounts = selectedShops.groupingBy { it }.eachCount()
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        counts.forEach { (typeName, ownedQty) ->
+            val biz = BusinessType.fromNameSafe(typeName) ?: return@forEach
+            val chosenQty = selectedCounts[typeName] ?: 0
+            val badgeText = if (chosenQty > 0) {
+                "${strings.digits(chosenQty)}/${strings.digits(ownedQty)}"
+            } else if (ownedQty > 1) {
+                "×${strings.digits(ownedQty)}"
+            } else {
+                null
+            }
+            ShopTileToken(
+                businessType = biz,
+                count = ownedQty,
+                selected = chosenQty > 0,
+                badgeLabel = badgeText,
+                onClick = {
+                    haptics.cardTap()
+                    val nextList = selectedShops.toMutableList()
+                    if (chosenQty < ownedQty) {
+                        nextList.add(typeName)
+                    } else {
+                        nextList.removeAll { it == typeName }
+                    }
+                    onToggle(nextList)
+                },
+                modifier = Modifier.testTag("${testTagPrefix}_$typeName"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun TradeOfferCard(
     gameState: GameState,
@@ -582,6 +770,7 @@ private fun TradeOfferCard(
     val strings = LocalAppStrings.current
     val from = gameState.playerById(offer.fromPlayerId)
     val to = gameState.playerById(offer.toPlayerId)
+    val counterparty = if (isIncoming) from else to
 
     Card(
         colors = CardDefaults.cardColors(
@@ -595,12 +784,29 @@ private fun TradeOfferCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = if (isIncoming) "${from?.name ?: ""} ${strings.offersYouSuffix}"
-                else "${strings.offerSentToPrefix} ${to?.name ?: ""}:",
-                style = MaterialTheme.typography.titleSmall,
-                color = LacquerRed,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (counterparty != null) {
+                    PixelAvatarMedallion(
+                        avatarId = counterparty.avatarId,
+                        ringColor = clanColor(counterparty.colorIndex),
+                        size = 28.dp,
+                        isBot = counterparty.isBot,
+                    )
+                }
+                Text(
+                    text = if (isIncoming) "${from?.name ?: ""} ${strings.offersYouSuffix}"
+                    else "${strings.offerSentToPrefix} ${to?.name ?: ""}:",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = LacquerRed,
+                    modifier = Modifier.weight(1f),
+                )
+                if (counterparty?.isBot == true) {
+                    BotChipTag()
+                }
+            }
 
             // Side-by-side balance sheet box
             Row(
