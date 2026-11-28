@@ -1,0 +1,6 @@
+{
+  "name": "Chinatown 1965",
+  "description": "Classic 6-year Chinatown multiplayer board game with Local Wi-Fi/Bluetooth, Pass-and-Play, and Live Online modes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
