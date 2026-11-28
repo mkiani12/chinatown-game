@@ -84,6 +84,7 @@ data class PlayerState(
     val doneBuilding: Boolean = false,
     val lastRoundIncome: Int = 0,
     val dealsClosed: Int = 0,
+    val cashSpentInTrades: Int = 0,
     val avatarId: Int = 0,
     val isBot: Boolean = false,
 )

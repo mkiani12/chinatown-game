@@ -1,6 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -119,11 +130,27 @@ fun MatchConsolePane(
     val haptics = rememberBoardHaptics()
     val phase = gameState.phaseEnum()
 
+    val consoleBorderColor by animateColorAsState(
+        targetValue = if (isFullScreen) BurnishedGold else HairlineSepia,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "consoleBorderColor",
+    )
+    val consoleElevation by animateDpAsState(
+        targetValue = if (isFullScreen) 8.dp else 2.dp,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "consoleElevation",
+    )
+    val consoleCornerRadius by animateDpAsState(
+        targetValue = if (isFullScreen) 14.dp else 16.dp,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        label = "consoleCornerRadius",
+    )
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(consoleCornerRadius),
         color = IvoryCardSurface,
-        border = BorderStroke(1.2.dp, if (isFullScreen) BurnishedGold else HairlineSepia),
-        shadowElevation = if (isFullScreen) 6.dp else 2.dp,
+        border = BorderStroke(1.2.dp, consoleBorderColor),
+        shadowElevation = consoleElevation,
         modifier = modifier.testTag("match_console_pane"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -256,40 +283,96 @@ fun MatchConsolePane(
 
             HorizontalDivider(color = HairlineSepia)
 
-            // 4. Scrollable Active Tab Content
-            Column(
+            // 4. Scrollable Active Tab Content with smooth slide-in & fade transitions
+            AnimatedContent(
+                targetState = isFullScreen to selectedTab,
+                transitionSpec = {
+                    val (prevFull, prevTab) = initialState
+                    val (nextFull, nextTab) = targetState
+                    when {
+                        prevFull != nextFull && nextFull -> {
+                            // Entering Full-Screen: slide up gently + fade in
+                            (slideInVertically(
+                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                                initialOffsetY = { (it / 10).coerceAtMost(88) },
+                            ) + fadeIn(
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                            )) togetherWith (slideOutVertically(
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                targetOffsetY = { -(it / 16).coerceAtMost(48) },
+                            ) + fadeOut(
+                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                            ))
+                        }
+                        prevFull != nextFull && !nextFull -> {
+                            // Returning to Default Split: slide down gently + fade in
+                            (slideInVertically(
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                initialOffsetY = { -(it / 10).coerceAtMost(72) },
+                            ) + fadeIn(
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                            )) togetherWith (slideOutVertically(
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                targetOffsetY = { (it / 14).coerceAtMost(56) },
+                            ) + fadeOut(
+                                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+                            ))
+                        }
+                        else -> {
+                            // Switching console tabs: subtle directional horizontal slide + fade
+                            val dir = if (nextTab >= prevTab) 1 else -1
+                            (slideInHorizontally(
+                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                initialOffsetX = { dir * (it / 14).coerceAtMost(44) },
+                            ) + fadeIn(
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            )) togetherWith (slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                                targetOffsetX = { -dir * (it / 18).coerceAtMost(32) },
+                            ) + fadeOut(
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                            ))
+                        }
+                    }
+                },
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                when (selectedTab) {
-                    0 -> PhaseAndHandPanel(
-                        gameState = gameState,
-                        viewingPlayer = viewingPlayer,
-                        selectedKeepLots = uiState.selectedKeepLots,
-                        selectedShopToBuild = uiState.selectedShopToBuild,
-                        onToggleKeepLot = onToggleKeepLot,
-                        onConfirmKeepLots = onConfirmKeepLots,
-                        onDrawShops = onDrawShops,
-                        onSelectShopToBuild = onSelectShopToBuild,
-                        onToggleDoneBuilding = onToggleDoneBuilding,
-                    )
-                    1 -> TradeDeskPanel(
-                        gameState = gameState,
-                        viewingPlayer = viewingPlayer,
-                        tradeDraft = uiState.tradeDraft,
-                        onUpdateDraft = onUpdateTradeDraft,
-                        onSendOffer = onSendTradeOffer,
-                        onRespondOffer = onRespondTradeOffer,
-                        onCounterOffer = onCounterTradeOffer,
-                        onToggleDoneTrading = onToggleDoneTrading,
-                        onOpenTradeDeskModal = onOpenTradeDeskModal,
-                        isFullScreen = isFullScreen,
-                    )
-                    2 -> LedgerFeedPanel(gameState = gameState)
+                    .fillMaxWidth(),
+                label = "consoleModeAndTabContent",
+            ) { (fullScreenMode, activeTab) ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when (activeTab) {
+                        0 -> PhaseAndHandPanel(
+                            gameState = gameState,
+                            viewingPlayer = viewingPlayer,
+                            selectedKeepLots = uiState.selectedKeepLots,
+                            selectedShopToBuild = uiState.selectedShopToBuild,
+                            onToggleKeepLot = onToggleKeepLot,
+                            onConfirmKeepLots = onConfirmKeepLots,
+                            onDrawShops = onDrawShops,
+                            onSelectShopToBuild = onSelectShopToBuild,
+                            onToggleDoneBuilding = onToggleDoneBuilding,
+                        )
+                        1 -> TradeDeskPanel(
+                            gameState = gameState,
+                            viewingPlayer = viewingPlayer,
+                            tradeDraft = uiState.tradeDraft,
+                            onUpdateDraft = onUpdateTradeDraft,
+                            onSendOffer = onSendTradeOffer,
+                            onRespondOffer = onRespondTradeOffer,
+                            onCounterOffer = onCounterTradeOffer,
+                            onToggleDoneTrading = onToggleDoneTrading,
+                            onOpenTradeDeskModal = onOpenTradeDeskModal,
+                            isFullScreen = fullScreenMode,
+                        )
+                        2 -> LedgerFeedPanel(gameState = gameState)
+                    }
                 }
             }
         }
@@ -467,38 +550,68 @@ private fun PinnedPhaseActionBar(
                 }
             }
 
-            // Expand / Collapse Full-Screen Toggle Pill (>= 48dp accessible hit area)
+            // Expand / Collapse Full-Screen Toggle Pill with animated state transition
             val toggleDesc = if (isFullScreen) strings.defaultSplitConsoleLabel else strings.fullScreenConsoleLabel
+            val toggleBg by animateColorAsState(
+                targetValue = if (isFullScreen) BurnishedGoldBright else MahoganyInk,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "toggleBg",
+            )
+            val toggleIconTint by animateColorAsState(
+                targetValue = if (isFullScreen) MahoganyInk else BurnishedGoldBright,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "toggleIconTint",
+            )
+            val toggleTextTint by animateColorAsState(
+                targetValue = if (isFullScreen) MahoganyInk else IvoryCardSurface,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                label = "toggleTextTint",
+            )
             Surface(
                 onClick = onToggleFullScreen,
                 shape = RoundedCornerShape(10.dp),
-                color = if (isFullScreen) BurnishedGoldBright else MahoganyInk,
+                color = toggleBg,
                 border = BorderStroke(1.dp, BurnishedGold),
                 modifier = Modifier
                     .height(38.dp)
                     .semantics { contentDescription = toggleDesc }
                     .testTag("console_fullscreen_toggle"),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isFullScreen) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-                        contentDescription = toggleDesc,
-                        tint = if (isFullScreen) MahoganyInk else BurnishedGoldBright,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = toggleDesc,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = if (isFullScreen) MahoganyInk else IvoryCardSurface,
-                        maxLines = 1,
-                    )
+                AnimatedContent(
+                    targetState = isFullScreen,
+                    transitionSpec = {
+                        (slideInVertically(
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            initialOffsetY = { if (targetState) it / 2 else -it / 2 },
+                        ) + fadeIn(tween(180))) togetherWith (slideOutVertically(
+                            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                            targetOffsetY = { if (targetState) -it / 2 else it / 2 },
+                        ) + fadeOut(tween(140)))
+                    },
+                    label = "togglePillContent",
+                ) { expanded ->
+                    val labelText = if (expanded) strings.defaultSplitConsoleLabel else strings.fullScreenConsoleLabel
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                            contentDescription = labelText,
+                            tint = toggleIconTint,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = toggleTextTint,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

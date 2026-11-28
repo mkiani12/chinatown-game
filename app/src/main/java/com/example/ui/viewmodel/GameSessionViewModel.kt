@@ -13,6 +13,9 @@ import com.example.data.nearby.NearbyConnectionUiState
 import com.example.data.nearby.NearbyConnectionsManager
 import com.example.data.nearby.NearbyRole
 import com.example.data.prefs.UserPreferencesStore
+import com.example.game.achievements.AchievementEvaluator
+import com.example.game.achievements.LocalAchievementState
+import com.example.game.achievements.UnlockedBadgeAward
 import com.example.game.engine.ChinatownBoardLayout
 import com.example.game.engine.ChinatownEngine
 import com.example.game.engine.ChinatownSmartBotEngine
@@ -93,6 +96,11 @@ data class SessionUiState(
     val matchHistoryState: OnlineUiState<List<MatchRecord>> = OnlineUiState.Idle,
     val isOnlineBusy: Boolean = false,
     val archivedMatchSessionIds: Set<String> = emptySet(),
+    // Local Achievement Tracker
+    val achievementState: LocalAchievementState = LocalAchievementState(),
+    val pendingEndGameAwards: List<UnlockedBadgeAward> = emptyList(),
+    val lastMatchEarnedAwards: List<UnlockedBadgeAward> = emptyList(),
+    val evaluatedAchievementSessionIds: Set<String> = emptySet(),
     // Feedback
     val bannerMessage: String? = null,
 )
@@ -160,9 +168,70 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { it.copy(soundEnabled = enabled) }
             }
         }
+        viewModelScope.launch {
+            prefs.achievementState.collect { savedAchievements ->
+                _uiState.update { it.copy(achievementState = savedAchievements) }
+            }
+        }
         observeNearbyPackets()
         observeNearbyDisconnects()
         observeAndDriveBots()
+        observeGameOverForAchievements()
+    }
+
+    private fun observeGameOverForAchievements() {
+        viewModelScope.launch {
+            uiState
+                .map { state ->
+                    val g = state.gameState
+                    if (g != null && g.phaseEnum() == GamePhase.GAME_OVER) g.sessionId else null
+                }
+                .distinctUntilChanged()
+                .collect { finishedSessionId ->
+                    if (finishedSessionId == null) return@collect
+                    val snapshot = _uiState.value
+                    val game = snapshot.gameState ?: return@collect
+                    if (game.sessionId != finishedSessionId) return@collect
+                    if (finishedSessionId in snapshot.evaluatedAchievementSessionIds) return@collect
+
+                    val targetIds = when (game.modeEnum()) {
+                        GameMode.PASS_AND_PLAY -> game.players.filter { !it.isBot }.map { it.id }.toSet()
+                        GameMode.NEARBY_LOCAL -> setOfNotNull(snapshot.viewingPlayerId ?: snapshot.localPlayerId)
+                        GameMode.ONLINE -> setOfNotNull(currentOnlineUser()?.uid ?: snapshot.viewingPlayerId)
+                    }
+
+                    val result = AchievementEvaluator.evaluateMatchEnd(
+                        gameState = game,
+                        targetPlayerIds = targetIds,
+                        existingState = snapshot.achievementState,
+                    )
+
+                    // Prioritize newly unlocked badges first, followed by any repeat milestones earned
+                    val popupQueue = result.newlyUnlocked +
+                        result.matchMilestones.filter { !it.isFirstTimeUnlock }
+
+                    _uiState.update {
+                        it.copy(
+                            achievementState = result.updatedState,
+                            pendingEndGameAwards = popupQueue,
+                            lastMatchEarnedAwards = popupQueue,
+                            evaluatedAchievementSessionIds = it.evaluatedAchievementSessionIds + finishedSessionId,
+                        )
+                    }
+                    prefs.saveAchievementState(result.updatedState)
+                    if (popupQueue.isNotEmpty()) {
+                        soundManager.play(BoardSfx.MILESTONE_FANFARE)
+                    }
+                }
+        }
+    }
+
+    fun dismissEndGameAwards() {
+        _uiState.update { it.copy(pendingEndGameAwards = emptyList()) }
+    }
+
+    fun replayEndGameAwards() {
+        _uiState.update { it.copy(pendingEndGameAwards = it.lastMatchEarnedAwards) }
     }
 
     fun setAppLanguage(language: AppLanguage) {
@@ -318,6 +387,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 selectedShopToBuild = null,
                 inspectedLotId = null,
                 tradeDraft = TradeDraft(),
+                pendingEndGameAwards = emptyList(),
+                lastMatchEarnedAwards = emptyList(),
                 bannerMessage = null,
             )
         }
@@ -1312,6 +1383,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 tradeDraft = TradeDraft(),
                 activeOnlineRoomCode = null,
                 activeOnlineRoom = null,
+                pendingEndGameAwards = emptyList(),
+                lastMatchEarnedAwards = emptyList(),
             )
         }
     }

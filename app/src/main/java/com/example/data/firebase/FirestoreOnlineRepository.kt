@@ -560,6 +560,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "doneBuilding" to p.doneBuilding,
                 "lastRoundIncome" to p.lastRoundIncome,
                 "dealsClosed" to p.dealsClosed,
+                "cashSpentInTrades" to p.cashSpentInTrades,
             )
         }
         val lotsMap = state.boardLots.entries
@@ -619,6 +620,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 doneBuilding = m["doneBuilding"] as? Boolean ?: false,
                 lastRoundIncome = (m["lastRoundIncome"] as? Number)?.toInt() ?: 0,
                 dealsClosed = (m["dealsClosed"] as? Number)?.toInt() ?: 0,
+                cashSpentInTrades = (m["cashSpentInTrades"] as? Number)?.toInt() ?: 0,
             )
         } ?: emptyList()
 

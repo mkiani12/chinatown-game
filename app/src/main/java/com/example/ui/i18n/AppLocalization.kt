@@ -273,6 +273,24 @@ data class AppStrings(
     val noShopsInHandLabel: String,
     val stepCueWaitOthers: String,
     val stepCueBotThinking: String,
+
+    // Local Achievement Tracker & End-of-Game Badges
+    val achievementsButtonLabel: String,
+    val achievementsTrophyTitle: String,
+    val achievementsProgressSubtitle: String,
+    val achievementNewBadgeRibbon: String,
+    val achievementMilestoneRibbon: String,
+    val achievementEarnedByPrefix: String,
+    val achievementCollectButton: String,
+    val achievementNextBadgeButton: String,
+    val achievementLockedLabel: String,
+    val achievementUnlockedLabel: String,
+    val matchMilestonesHeader: String,
+    val viewAwardCeremonyButton: String,
+    val statsMatchesLabel: String,
+    val statsWinsLabel: String,
+    val statsMonopoliesLabel: String,
+    val statsDealsLabel: String,
 ) {
     fun digits(raw: Any): String {
         val str = raw.toString()
@@ -657,6 +675,22 @@ val EnglishStrings = AppStrings(
     noShopsInHandLabel = "No shop tiles in hand.",
     stepCueWaitOthers = "Done! Waiting for other families...",
     stepCueBotThinking = "Smart Bot is making a move...",
+    achievementsButtonLabel = "Trophies",
+    achievementsTrophyTitle = "Mott Street Hall of Fame",
+    achievementsProgressSubtitle = "%1\$s of %2\$s milestones unlocked on this device",
+    achievementNewBadgeRibbon = "NEW BADGE UNLOCKED!",
+    achievementMilestoneRibbon = "MATCH MILESTONE",
+    achievementEarnedByPrefix = "Earned by",
+    achievementCollectButton = "Collect & Continue",
+    achievementNextBadgeButton = "Next Badge",
+    achievementLockedLabel = "Locked",
+    achievementUnlockedLabel = "Unlocked",
+    matchMilestonesHeader = "Match Milestones Earned",
+    viewAwardCeremonyButton = "Replay Badges",
+    statsMatchesLabel = "Matches",
+    statsWinsLabel = "Wins",
+    statsMonopoliesLabel = "Monopolies",
+    statsDealsLabel = "Deals",
 )
 
 val PersianStrings = AppStrings(
@@ -904,6 +938,22 @@ val PersianStrings = AppStrings(
     noShopsInHandLabel = "کاشی مغازه‌ای در دست نیست.",
     stepCueWaitOthers = "انجام شد! در انتظار سایر خانواده‌ها...",
     stepCueBotThinking = "ربات هوشمند در حال تصمیم‌گیری است...",
+    achievementsButtonLabel = "افتخارات",
+    achievementsTrophyTitle = "تالار افتخارات خیابان مات",
+    achievementsProgressSubtitle = "%1\$s از %2\$s نشان روی این دستگاه باز شده است",
+    achievementNewBadgeRibbon = "نشان جدید باز شد!",
+    achievementMilestoneRibbon = "افتخار این بازی",
+    achievementEarnedByPrefix = "کسب شده توسط",
+    achievementCollectButton = "دریافت و ادامه",
+    achievementNextBadgeButton = "نشان بعدی",
+    achievementLockedLabel = "قفل",
+    achievementUnlockedLabel = "باز شده",
+    matchMilestonesHeader = "افتخارات کسب‌شده در این بازی",
+    viewAwardCeremonyButton = "نمایش نشان‌ها",
+    statsMatchesLabel = "بازی‌ها",
+    statsWinsLabel = "بردها",
+    statsMonopoliesLabel = "انحصارها",
+    statsDealsLabel = "معاملات",
 )
 
 val LocalAppStrings = staticCompositionLocalOf { EnglishStrings }

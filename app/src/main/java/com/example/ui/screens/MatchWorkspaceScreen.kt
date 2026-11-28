@@ -1,11 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -60,13 +62,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.audio.BoardSfx
 import com.example.audio.LocalSoundManager
+import com.example.game.achievements.UnlockedBadgeAward
 import com.example.game.engine.ChinatownEngine
 import com.example.game.model.BusinessType
 import com.example.game.model.GameMode
@@ -78,7 +83,9 @@ import com.example.game.model.TradeStatus
 import com.example.ui.components.BotChipTag
 import com.example.ui.components.BusinessEmblemIcon
 import com.example.ui.components.ChinatownBoardCanvas
+import com.example.ui.components.EndGameAchievementPopupDialog
 import com.example.ui.components.MatchConsolePane
+import com.example.ui.components.MatchMilestonesStrip
 import com.example.ui.components.ParchmentTradeDeskModal
 import com.example.ui.components.PixelAvatarMedallion
 import com.example.ui.components.PlayerTurnDashboard
@@ -121,6 +128,8 @@ fun MatchWorkspaceScreen(
     onRevealPrivacyCurtain: () -> Unit,
     onSwitchPassAndPlayPlayer: (String) -> Unit,
     onReplacePlayerWithBot: (String) -> Unit,
+    onDismissEndGameAwards: () -> Unit,
+    onReplayEndGameAwards: () -> Unit,
     onClearBanner: () -> Unit,
     onRematchPassAndPlay: () -> Unit,
     onExitToHub: () -> Unit,
@@ -219,6 +228,8 @@ fun MatchWorkspaceScreen(
                 GamePhase.GAME_OVER -> {
                     FinalStandingsScreen(
                         gameState = gameState,
+                        matchAwards = uiState.lastMatchEarnedAwards,
+                        onReplayBadges = onReplayEndGameAwards,
                         onRematch = if (gameState.modeEnum() == GameMode.PASS_AND_PLAY) onRematchPassAndPlay else null,
                         onExitToHub = onExitToHub,
                     )
@@ -244,7 +255,8 @@ fun MatchWorkspaceScreen(
                             },
                         )
 
-                        // Adaptive Workspace: Full-Screen Console OR Two-Pane (Tablets) / Stacked Split (Phones)
+                        // Adaptive Workspace with smooth slide-in, expansion, and fade animations
+                        // when toggling between Default Split and Full-Screen Console modes.
                         BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
@@ -252,48 +264,79 @@ fun MatchWorkspaceScreen(
                                 .navigationBarsPadding()
                         ) {
                             val isWide = maxWidth >= 720.dp
-                            if (isConsoleFullScreen) {
+                            val outerPadH = 10.dp
+                            val outerPadV = if (isWide) 10.dp else 8.dp
+                            val splitGap = if (isWide) 12.dp else 8.dp
+                            val innerWidth = (maxWidth - outerPadH * 2).coerceAtLeast(0.dp)
+                            val innerHeight = (maxHeight - outerPadV * 2).coerceAtLeast(0.dp)
+
+                            val splitBoardHeight = ((innerHeight - splitGap) * 0.52f).coerceAtLeast(0.dp)
+                            val splitConsoleHeight = ((innerHeight - splitGap) * 0.48f).coerceAtLeast(0.dp)
+                            val splitBoardWidth = ((innerWidth - splitGap) * 0.60f).coerceAtLeast(0.dp)
+                            val splitConsoleWidth = ((innerWidth - splitGap) * 0.40f).coerceAtLeast(0.dp)
+
+                            val consoleSpringSpec = spring<Dp>(
+                                dampingRatio = 0.88f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                            val animatedConsoleHeight by animateDpAsState(
+                                targetValue = if (isConsoleFullScreen) innerHeight else splitConsoleHeight,
+                                animationSpec = consoleSpringSpec,
+                                label = "consoleHeight",
+                            )
+                            val animatedConsoleWidth by animateDpAsState(
+                                targetValue = if (isConsoleFullScreen) innerWidth else splitConsoleWidth,
+                                animationSpec = consoleSpringSpec,
+                                label = "consoleWidth",
+                            )
+                            val boardAlpha by animateFloatAsState(
+                                targetValue = if (isConsoleFullScreen) 0f else 1f,
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                label = "boardAlpha",
+                            )
+                            val boardScale by animateFloatAsState(
+                                targetValue = if (isConsoleFullScreen) 0.96f else 1f,
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                label = "boardScale",
+                            )
+                            val boardSlideOffset by animateDpAsState(
+                                targetValue = if (isConsoleFullScreen) (-18).dp else 0.dp,
+                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                                label = "boardSlideOffset",
+                            )
+                            val fullScreenScrimAlpha by animateFloatAsState(
+                                targetValue = if (isConsoleFullScreen) 1f else 0f,
+                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                label = "fullScreenScrimAlpha",
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = outerPadH, vertical = outerPadV)
+                            ) {
+                                // Board layer smoothly slides & fades as the bottom console expands
                                 Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                ) {
-                                    MatchConsolePane(
-                                        gameState = gameState,
-                                        viewingPlayer = viewingPlayer,
-                                        uiState = uiState,
-                                        selectedTab = selectedConsoleTab,
-                                        isFullScreen = true,
-                                        handBadgeCount = handBadgeCount,
-                                        incomingOfferCount = incomingOfferCount,
-                                        totalPendingOfferCount = totalPendingOfferCount,
-                                        unreadLedgerCount = unreadLedgerCount,
-                                        onToggleFullScreen = { isConsoleFullScreen = false },
-                                        onSelectTab = { selectedConsoleTab = it },
-                                        onToggleKeepLot = onToggleKeepLot,
-                                        onConfirmKeepLots = onConfirmKeepLots,
-                                        onDrawShops = onDrawShops,
-                                        onSelectShopToBuild = onSelectShopToBuild,
-                                        onUpdateTradeDraft = onUpdateTradeDraft,
-                                        onSendTradeOffer = onSendTradeOffer,
-                                        onRespondTradeOffer = onRespondTradeOffer,
-                                        onCounterTradeOffer = { offer ->
-                                            onCounterTradeOffer(offer)
-                                            selectedConsoleTab = 1
-                                        },
-                                        onOpenTradeDeskModal = { showTradeDeskModal = true },
-                                        onToggleDoneTrading = onToggleDoneTrading,
-                                        onToggleDoneBuilding = onToggleDoneBuilding,
-                                        onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            } else if (isWide) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = (if (isWide) {
+                                        Modifier
+                                            .align(Alignment.CenterStart)
+                                            .width(splitBoardWidth)
+                                            .fillMaxHeight()
+                                    } else {
+                                        Modifier
+                                            .align(Alignment.TopCenter)
+                                            .fillMaxWidth()
+                                            .height(splitBoardHeight)
+                                    }).graphicsLayer {
+                                        alpha = boardAlpha
+                                        scaleX = boardScale
+                                        scaleY = boardScale
+                                        if (isWide) {
+                                            translationX = boardSlideOffset.toPx()
+                                        } else {
+                                            translationY = boardSlideOffset.toPx()
+                                        }
+                                    }
                                 ) {
                                     ChinatownBoardCanvas(
                                         gameState = gameState,
@@ -304,103 +347,62 @@ fun MatchWorkspaceScreen(
                                         inspectedLotId = uiState.inspectedLotId,
                                         onFocusBlock = onFocusBlock,
                                         onLotTapped = onLotTapped,
-                                        modifier = Modifier
-                                            .weight(0.60f)
-                                            .fillMaxHeight(),
-                                    )
-                                    MatchConsolePane(
-                                        gameState = gameState,
-                                        viewingPlayer = viewingPlayer,
-                                        uiState = uiState,
-                                        selectedTab = selectedConsoleTab,
-                                        isFullScreen = false,
-                                        handBadgeCount = handBadgeCount,
-                                        incomingOfferCount = incomingOfferCount,
-                                        totalPendingOfferCount = totalPendingOfferCount,
-                                        unreadLedgerCount = unreadLedgerCount,
-                                        onToggleFullScreen = { isConsoleFullScreen = true },
-                                        onSelectTab = { selectedConsoleTab = it },
-                                        onToggleKeepLot = onToggleKeepLot,
-                                        onConfirmKeepLots = onConfirmKeepLots,
-                                        onDrawShops = onDrawShops,
-                                        onSelectShopToBuild = onSelectShopToBuild,
-                                        onUpdateTradeDraft = onUpdateTradeDraft,
-                                        onSendTradeOffer = onSendTradeOffer,
-                                        onRespondTradeOffer = onRespondTradeOffer,
-                                        onCounterTradeOffer = { offer ->
-                                            onCounterTradeOffer(offer)
-                                            selectedConsoleTab = 1
-                                            showTradeDeskModal = true
-                                        },
-                                        onOpenTradeDeskModal = { showTradeDeskModal = true },
-                                        onToggleDoneTrading = onToggleDoneTrading,
-                                        onToggleDoneBuilding = onToggleDoneBuilding,
-                                        onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
-                                        modifier = Modifier
-                                            .weight(0.40f)
-                                            .fillMaxHeight(),
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                 }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    AnimatedVisibility(
-                                        visible = !isConsoleFullScreen,
-                                        enter = expandVertically() + fadeIn(),
-                                        exit = shrinkVertically() + fadeOut(),
+
+                                // Subtle warm rice-paper scrim fades in behind full-screen console
+                                if (fullScreenScrimAlpha > 0.01f) {
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(0.52f),
-                                    ) {
-                                        ChinatownBoardCanvas(
-                                            gameState = gameState,
-                                            viewingPlayerId = viewingPlayer.id,
-                                            focusedBlockId = uiState.focusedBlockId,
-                                            selectedKeepLots = uiState.selectedKeepLots,
-                                            selectedShopToBuild = uiState.selectedShopToBuild,
-                                            inspectedLotId = uiState.inspectedLotId,
-                                            onFocusBlock = onFocusBlock,
-                                            onLotTapped = onLotTapped,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                    MatchConsolePane(
-                                        gameState = gameState,
-                                        viewingPlayer = viewingPlayer,
-                                        uiState = uiState,
-                                        selectedTab = selectedConsoleTab,
-                                        isFullScreen = false,
-                                        handBadgeCount = handBadgeCount,
-                                        incomingOfferCount = incomingOfferCount,
-                                        totalPendingOfferCount = totalPendingOfferCount,
-                                        unreadLedgerCount = unreadLedgerCount,
-                                        onToggleFullScreen = { isConsoleFullScreen = true },
-                                        onSelectTab = { selectedConsoleTab = it },
-                                        onToggleKeepLot = onToggleKeepLot,
-                                        onConfirmKeepLots = onConfirmKeepLots,
-                                        onDrawShops = onDrawShops,
-                                        onSelectShopToBuild = onSelectShopToBuild,
-                                        onUpdateTradeDraft = onUpdateTradeDraft,
-                                        onSendTradeOffer = onSendTradeOffer,
-                                        onRespondTradeOffer = onRespondTradeOffer,
-                                        onCounterTradeOffer = { offer ->
-                                            onCounterTradeOffer(offer)
-                                            selectedConsoleTab = 1
-                                            showTradeDeskModal = true
-                                        },
-                                        onOpenTradeDeskModal = { showTradeDeskModal = true },
-                                        onToggleDoneTrading = onToggleDoneTrading,
-                                        onToggleDoneBuilding = onToggleDoneBuilding,
-                                        onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(0.48f),
+                                            .fillMaxSize()
+                                            .background(RicePaperBackground.copy(alpha = fullScreenScrimAlpha * 0.94f))
                                     )
                                 }
+
+                                // Bottom / Side Console smoothly expands & slides into Full-Screen or Default Split
+                                MatchConsolePane(
+                                    gameState = gameState,
+                                    viewingPlayer = viewingPlayer,
+                                    uiState = uiState,
+                                    selectedTab = selectedConsoleTab,
+                                    isFullScreen = isConsoleFullScreen,
+                                    handBadgeCount = handBadgeCount,
+                                    incomingOfferCount = incomingOfferCount,
+                                    totalPendingOfferCount = totalPendingOfferCount,
+                                    unreadLedgerCount = unreadLedgerCount,
+                                    onToggleFullScreen = { isConsoleFullScreen = !isConsoleFullScreen },
+                                    onSelectTab = { selectedConsoleTab = it },
+                                    onToggleKeepLot = onToggleKeepLot,
+                                    onConfirmKeepLots = onConfirmKeepLots,
+                                    onDrawShops = onDrawShops,
+                                    onSelectShopToBuild = onSelectShopToBuild,
+                                    onUpdateTradeDraft = onUpdateTradeDraft,
+                                    onSendTradeOffer = onSendTradeOffer,
+                                    onRespondTradeOffer = onRespondTradeOffer,
+                                    onCounterTradeOffer = { offer ->
+                                        onCounterTradeOffer(offer)
+                                        selectedConsoleTab = 1
+                                        if (!isConsoleFullScreen) {
+                                            showTradeDeskModal = true
+                                        }
+                                    },
+                                    onOpenTradeDeskModal = { showTradeDeskModal = true },
+                                    onToggleDoneTrading = onToggleDoneTrading,
+                                    onToggleDoneBuilding = onToggleDoneBuilding,
+                                    onSwitchPassAndPlayPlayer = onSwitchPassAndPlayPlayer,
+                                    modifier = if (isWide) {
+                                        Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .width(animatedConsoleWidth)
+                                            .fillMaxHeight()
+                                    } else {
+                                        Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .height(animatedConsoleHeight)
+                                    },
+                                )
                             }
                         }
                     }
@@ -453,6 +455,13 @@ fun MatchWorkspaceScreen(
 
     if (showRules) {
         RulesReferenceBottomSheet(onDismiss = { showRules = false })
+    }
+
+    if (phase == GamePhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+        EndGameAchievementPopupDialog(
+            awards = uiState.pendingEndGameAwards,
+            onDismiss = onDismissEndGameAwards,
+        )
     }
 
     if (showExitConfirm) {
@@ -772,6 +781,8 @@ private fun YearEndIncomeOverlay(
 @Composable
 private fun FinalStandingsScreen(
     gameState: GameState,
+    matchAwards: List<UnlockedBadgeAward>,
+    onReplayBadges: () -> Unit,
     onRematch: (() -> Unit)?,
     onExitToHub: () -> Unit,
 ) {
@@ -815,6 +826,13 @@ private fun FinalStandingsScreen(
             style = MaterialTheme.typography.titleMedium,
             color = ImperialJade,
         )
+
+        if (matchAwards.isNotEmpty()) {
+            MatchMilestonesStrip(
+                awards = matchAwards,
+                onReplayPopup = onReplayBadges,
+            )
+        }
 
         ranked.forEachIndexed { idx, player ->
             val completed = chains.count { it.ownerId == player.id && it.complete }

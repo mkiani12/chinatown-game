@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.School
@@ -61,6 +62,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.game.achievements.AchievementCatalog
+import com.example.game.achievements.LocalAchievementState
+import com.example.ui.components.AchievementTrophyCaseDialog
 import com.example.ui.components.LanguageTogglePill
 import com.example.ui.components.PixelAvatarCatalog
 import com.example.ui.components.PixelAvatarMedallion
@@ -85,6 +89,7 @@ fun HomeHubScreen(
     avatarId: Int,
     appLanguage: AppLanguage,
     soundEnabled: Boolean,
+    achievementState: LocalAchievementState,
     onToggleSound: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onSaveProfile: (name: String, avatarId: Int) -> Unit,
@@ -97,6 +102,7 @@ fun HomeHubScreen(
     val haptics = rememberBoardHaptics()
     var showRulesSheet by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var showAchievementsDialog by remember { mutableStateOf(false) }
     val avatarSpec = PixelAvatarCatalog.specFor(avatarId)
 
     Scaffold(
@@ -218,24 +224,19 @@ fun HomeHubScreen(
                     }
                 }
 
-                // Trader Profile Strip (Pixel Avatar + Name) + Rules Button
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Trader Profile Strip (Pixel Avatar + Name)
+                Surface(
+                    onClick = {
+                        haptics.cardTap()
+                        showProfileDialog = true
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = ParchmentSurface,
+                    border = BorderStroke(1.2.dp, BurnishedGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("edit_display_name_chip"),
                 ) {
-                    Surface(
-                        onClick = {
-                            haptics.cardTap()
-                            showProfileDialog = true
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        color = ParchmentSurface,
-                        border = BorderStroke(1.2.dp, BurnishedGold),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("edit_display_name_chip"),
-                    ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -278,12 +279,73 @@ fun HomeHubScreen(
                         }
                     }
 
+                // Quick Action Row: Local Trophies Tracker + Rules Reference
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = {
+                            haptics.cardTap()
+                            showAchievementsDialog = true
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = ParchmentSurface,
+                        border = BorderStroke(1.2.dp, BurnishedGold),
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .height(54.dp)
+                            .testTag("open_achievements_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = BurnishedGold,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Text(
+                                    text = strings.achievementsButtonLabel,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MahoganyInk,
+                                    maxLines = 1,
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = LacquerRed,
+                            ) {
+                                Text(
+                                    text = "${strings.digits(achievementState.unlockedCount)}/${strings.digits(AchievementCatalog.all.size)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = IvoryCardSurface,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+
                     OutlinedButton(
-                        onClick = { showRulesSheet = true },
+                        onClick = {
+                            haptics.cardTap()
+                            showRulesSheet = true
+                        },
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.2.dp, BurnishedGold),
                         modifier = Modifier
-                            .height(66.dp)
+                            .weight(1f)
+                            .height(54.dp)
                             .testTag("open_rules_button"),
                     ) {
                         Icon(
@@ -292,7 +354,7 @@ fun HomeHubScreen(
                             tint = LacquerRed,
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(strings.rulesButton, color = MahoganyInk)
+                        Text(strings.rulesButton, color = MahoganyInk, maxLines = 1)
                     }
                 }
 
@@ -426,6 +488,13 @@ fun HomeHubScreen(
                 showProfileDialog = false
             },
             onDismiss = { showProfileDialog = false },
+        )
+    }
+
+    if (showAchievementsDialog) {
+        AchievementTrophyCaseDialog(
+            state = achievementState,
+            onDismiss = { showAchievementsDialog = false },
         )
     }
 }

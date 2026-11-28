@@ -267,6 +267,67 @@ class ChinatownEngineTest {
             }
         }
     }
+
+    @Test
+    fun achievementEvaluatorUnlocksFirstMonopolyBigSpenderAndMasterTrader() {
+        var state = ChinatownEngine.createNewGame("ach_test", GameMode.PASS_AND_PLAY, threeSeats, seed = 11L)
+        // Build a complete 3-lot Tea House chain on adjacent plots 1, 2, 3 in Block 1 for p1
+        val customLots = state.boardLots.toMutableMap()
+        listOf(1, 2, 3).forEach { lotId ->
+            customLots[lotId.toString()] = com.example.game.model.LotState(
+                lotId = lotId,
+                ownerId = "p1",
+                businessType = BusinessType.TEA_HOUSE.name,
+            )
+        }
+        val customPlayers = state.players.map { p ->
+            if (p.id == "p1") {
+                p.copy(
+                    cash = 800_000,
+                    dealsClosed = 6,
+                    cashSpentInTrades = 120_000,
+                    lastRoundIncome = 210_000,
+                )
+            } else p
+        }
+        state = state.copy(
+            year = 6,
+            phase = GamePhase.GAME_OVER.name,
+            players = customPlayers,
+            boardLots = customLots,
+        )
+
+        val firstEval = com.example.game.achievements.AchievementEvaluator.evaluateMatchEnd(
+            gameState = state,
+            targetPlayerIds = setOf("p1"),
+            existingState = com.example.game.achievements.LocalAchievementState(),
+            nowEpochMs = 1_000L,
+        )
+        val unlockedIds = firstEval.newlyUnlocked.map { it.spec.id }.toSet()
+        assertTrue(com.example.game.achievements.AchievementId.FIRST_MONOPOLY in unlockedIds)
+        assertTrue(com.example.game.achievements.AchievementId.BIG_SPENDER in unlockedIds)
+        assertTrue(com.example.game.achievements.AchievementId.MASTER_TRADER in unlockedIds)
+        assertTrue(com.example.game.achievements.AchievementId.FIRST_VICTORY in unlockedIds)
+        assertTrue(com.example.game.achievements.AchievementId.MOTT_STREET_TYCOON in unlockedIds)
+        assertTrue(com.example.game.achievements.AchievementId.HIGH_ROLLER_YEAR in unlockedIds)
+        assertEquals(1, firstEval.updatedState.matchesCompleted)
+        assertEquals(1, firstEval.updatedState.totalWins)
+        assertEquals(6, firstEval.updatedState.totalDealsClosed)
+        assertEquals(120_000, firstEval.updatedState.totalCashSpent)
+        assertEquals(1, firstEval.updatedState.totalMonopoliesBuilt)
+
+        // Second identical match should not re-mark First Monopoly as first-time unlock
+        val secondEval = com.example.game.achievements.AchievementEvaluator.evaluateMatchEnd(
+            gameState = state,
+            targetPlayerIds = setOf("p1"),
+            existingState = firstEval.updatedState,
+            nowEpochMs = 2_000L,
+        )
+        assertTrue(secondEval.newlyUnlocked.isEmpty())
+        assertTrue(secondEval.matchMilestones.any { it.spec.id == com.example.game.achievements.AchievementId.FIRST_MONOPOLY && !it.isFirstTimeUnlock })
+        assertEquals(2, secondEval.updatedState.matchesCompleted)
+    }
 }
+
 
 

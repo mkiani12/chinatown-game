@@ -122,6 +122,7 @@ fun ChinatownApp(
                         avatarId = uiState.localAvatarId,
                         appLanguage = uiState.appLanguage,
                         soundEnabled = uiState.soundEnabled,
+                        achievementState = uiState.achievementState,
                         onToggleSound = viewModel::toggleSoundEnabled,
                         onSelectLanguage = viewModel::setAppLanguage,
                         onSaveProfile = viewModel::updateProfile,
@@ -216,6 +217,8 @@ fun ChinatownApp(
                         onRevealPrivacyCurtain = viewModel::revealPrivacyCurtain,
                         onSwitchPassAndPlayPlayer = { pid -> viewModel.switchPassAndPlayViewingPlayer(pid) },
                         onReplacePlayerWithBot = viewModel::replacePlayerWithBot,
+                        onDismissEndGameAwards = viewModel::dismissEndGameAwards,
+                        onReplayEndGameAwards = viewModel::replayEndGameAwards,
                         onClearBanner = viewModel::clearBanner,
                         onRematchPassAndPlay = viewModel::startPassAndPlayMatch,
                         onExitToHub = {

@@ -472,6 +472,7 @@ object ChinatownEngine {
                         cash = p.cash - offer.offeredCash + offer.requestedCash,
                         shopHand = remainingHand + offer.requestedShops,
                         dealsClosed = p.dealsClosed + 1,
+                        cashSpentInTrades = p.cashSpentInTrades + offer.offeredCash,
                     )
                 }
                 offer.toPlayerId -> {
@@ -480,6 +481,7 @@ object ChinatownEngine {
                         cash = p.cash - offer.requestedCash + offer.offeredCash,
                         shopHand = remainingHand + offer.offeredShops,
                         dealsClosed = p.dealsClosed + 1,
+                        cashSpentInTrades = p.cashSpentInTrades + offer.requestedCash,
                     )
                 }
                 else -> p
